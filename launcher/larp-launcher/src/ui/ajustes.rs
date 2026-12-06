@@ -35,6 +35,37 @@ impl App {
         widgets::section(ui, i18n::tr("Instalación"), |ui| {
             widgets::setting_row(
                 ui,
+                i18n::tr("Perfil"),
+                &i18n::tr(
+                    "oficial, o el fork larp-amd para AMD Radeon; cada perfil usa su carpeta",
+                ),
+                |ui| {
+                    let mut value = self.settings.profile.clone();
+                    if combo_values(
+                        ui,
+                        "profile",
+                        &mut value,
+                        &[
+                            ("official", i18n::tr("Oficial (larp)")),
+                            ("larp-amd", i18n::tr("AMD (larp-amd)")),
+                        ],
+                    ) {
+                        self.set_profile(&value);
+                        changed = true;
+                    }
+                },
+            );
+            if self.is_fork() {
+                widgets::notice(
+                    ui,
+                    widgets::Kind::Info,
+                    &i18n::tr(
+                        "larp-amd es un fork de la comunidad: usa su paquete con el runner Linux/Proton oficial. Cada perfil vive en su propia carpeta.",
+                    ),
+                );
+            }
+            widgets::setting_row(
+                ui,
                 i18n::tr("Carpeta de instalación"),
                 "donde vive el paquete de larp",
                 |ui| {
@@ -178,20 +209,39 @@ impl App {
                     }
                 },
             );
-            widgets::setting_row(
-                ui,
-                i18n::tr("Incluir betas"),
-                "acepta releases marcados como pre-release",
-                |ui| {
-                    if widgets::switch(ui, &mut self.settings.include_prerelease, "").changed() {
-                        self.update_checked = false;
-                        self.release = None;
-                        self.update_applied = false;
-                        self.check_updates();
-                        changed = true;
-                    }
-                },
-            );
+            if self.is_fork() {
+                widgets::setting_row(
+                    ui,
+                    i18n::tr("Incluir pruebas"),
+                    "también lista las versiones de prueba del fork",
+                    |ui| {
+                        if widgets::switch(ui, &mut self.settings.include_fork_tests, "").changed()
+                        {
+                            self.update_checked = false;
+                            self.release = None;
+                            self.update_applied = false;
+                            self.check_updates();
+                            changed = true;
+                        }
+                    },
+                );
+            } else {
+                widgets::setting_row(
+                    ui,
+                    i18n::tr("Incluir betas"),
+                    "acepta releases marcados como pre-release",
+                    |ui| {
+                        if widgets::switch(ui, &mut self.settings.include_prerelease, "").changed()
+                        {
+                            self.update_checked = false;
+                            self.release = None;
+                            self.update_applied = false;
+                            self.check_updates();
+                            changed = true;
+                        }
+                    },
+                );
+            }
             widgets::setting_row(
                 ui,
                 i18n::tr("Cerrar el lanzador al jugar"),
@@ -384,6 +434,94 @@ impl App {
                 },
             );
         });
+
+        if self.is_fork() {
+            widgets::section(ui, i18n::tr("Opciones de larp-amd"), |ui| {
+                widgets::setting_row(
+                    ui,
+                    "heap_first_lane",
+                    &i18n::tr("corrección de crash en RX 6000 (RDNA 2)"),
+                    |ui| {
+                        let mut value = self.settings.heap_first_lane.clone();
+                        if combo_values(
+                            ui,
+                            "heap-first-lane",
+                            &mut value,
+                            &[
+                                ("default", i18n::tr("Del fork")),
+                                ("on", i18n::tr("Activado")),
+                                ("off", i18n::tr("Desactivado")),
+                            ],
+                        ) {
+                            self.settings.heap_first_lane = value;
+                            changed = true;
+                        }
+                    },
+                );
+                widgets::setting_row(
+                    ui,
+                    "wave_lanes",
+                    &i18n::tr("ancho de onda de los shaders: del fork, 32 o 64"),
+                    |ui| {
+                        let mut value = self.settings.wave_lanes.clone();
+                        if combo_values(
+                            ui,
+                            "wave-lanes",
+                            &mut value,
+                            &[
+                                ("default", i18n::tr("Del fork")),
+                                ("32", "32"),
+                                ("64", "64"),
+                            ],
+                        ) {
+                            self.settings.wave_lanes = value;
+                            changed = true;
+                        }
+                    },
+                );
+                widgets::setting_row(
+                    ui,
+                    "fsr_fg_version",
+                    &i18n::tr("versión de FSR para generación de fotogramas"),
+                    |ui| {
+                        let mut value = self.settings.fsr_fg_version.clone();
+                        if combo_values(
+                            ui,
+                            "fsr-fg",
+                            &mut value,
+                            &[
+                                ("default", i18n::tr("Del fork")),
+                                ("3.1", "3.1"),
+                                ("4.0", "4.0"),
+                            ],
+                        ) {
+                            self.settings.fsr_fg_version = value;
+                            changed = true;
+                        }
+                    },
+                );
+                widgets::setting_row(
+                    ui,
+                    "darner_mouse",
+                    &i18n::tr("ratón 1:1 de Darner (teclas en bindings.ini)"),
+                    |ui| {
+                        if widgets::switch(ui, &mut self.settings.darner_mouse, "").changed() {
+                            changed = true;
+                        }
+                    },
+                );
+                widgets::setting_row(
+                    ui,
+                    "gpu_debug",
+                    &i18n::tr("D3D12 DRED: registros de depuración de la GPU"),
+                    |ui| {
+                        if widgets::switch(ui, &mut self.settings.gpu_debug, "").changed() {
+                            changed = true;
+                        }
+                    },
+                );
+            });
+        }
 
         widgets::section(ui, i18n::tr("Imagen"), |ui| {
             widgets::setting_row(ui, i18n::tr("Modo de pantalla"), "", |ui| {

@@ -98,7 +98,7 @@ impl App {
             );
         }
 
-        if self.gpu.vendor == detect::GpuVendor::Nvidia {
+        if !self.is_fork() && self.gpu.vendor == detect::GpuVendor::Nvidia {
             widgets::hairline(ui);
             let status = self
                 .nv_status
@@ -271,13 +271,18 @@ impl App {
         ui.add_space(10.0);
         ui.label(
             RichText::new(format!(
-                "{} · {} · canal {}",
+                "{} · {} · {} {}",
                 super::pretty_path(&self.install_dir),
                 self.version
                     .as_deref()
                     .map(|v| format!("v{v}"))
                     .unwrap_or_else(|| i18n::tr("sin instalar").into()),
-                self.installed_channel.unwrap_or("desconocido")
+                i18n::tr("perfil"),
+                if self.is_fork() {
+                    "larp-amd"
+                } else {
+                    self.installed_channel.unwrap_or("oficial")
+                }
             ))
             .monospace()
             .size(theme::NOTE)

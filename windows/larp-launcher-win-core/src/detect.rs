@@ -333,12 +333,16 @@ pub fn find_install() -> Option<PathBuf> {
         let home = PathBuf::from(home);
         candidates.push(home.join("Larp"));
         candidates.push(home.join("larp"));
+        candidates.push(home.join("Larp-AMD"));
+        candidates.push(home.join("Larp-amd"));
         candidates.push(home.join("Desktop/Larp"));
         candidates.push(home.join("Downloads/Larp"));
     }
     for drive in drives() {
         candidates.push(drive.join("Larp"));
         candidates.push(drive.join("larp"));
+        candidates.push(drive.join("Larp-AMD"));
+        candidates.push(drive.join("Larp-amd"));
         candidates.push(drive.join("Games/Larp"));
         candidates.push(drive.join("Games/larp"));
         if let Ok(entries) = std::fs::read_dir(&drive) {
@@ -414,6 +418,48 @@ pub fn larp_paths(install_dir: &Path) -> LarpPaths {
     }
 }
 
+pub fn default_fork_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map(|h| PathBuf::from(h).join("Larp-AMD"))
+        .unwrap_or_else(|| PathBuf::from("Larp-AMD"))
+}
+
+/// Perfil y versión anotados por el lanzador tras instalar.
+pub fn launcher_state(install_dir: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(install_dir.join(".larp-launcher-state")).ok()?;
+    let mut profile = String::new();
+    let mut version = String::new();
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        match k.trim() {
+            "profile" => profile = v.trim().to_string(),
+            "version" => version = v.trim().to_string(),
+            _ => {}
+        }
+    }
+    (!profile.is_empty()).then_some((profile, version))
+}
+
+pub fn installed_profile(install_dir: &Path) -> Option<&'static str> {
+    if let Some((profile, _)) = launcher_state(install_dir) {
+        return match profile.as_str() {
+            "larp-amd" => Some("larp-amd"),
+            "official" => Some("official"),
+            _ => None,
+        };
+    }
+    let line = build_line(install_dir)?;
+    if line.contains("iceboerg00/larp-amd") {
+        Some("larp-amd")
+    } else if line.contains("[AMD]") || line.contains("Windows NVIDIA") {
+        Some("official")
+    } else {
+        None
+    }
+}
+
 pub fn build_line(install_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(install_dir.join("BUILD.txt")).ok()?;
     text.lines().next().map(|s| s.trim().to_string())
@@ -421,6 +467,19 @@ pub fn build_line(install_dir: &Path) -> Option<String> {
 
 pub fn installed_version(install_dir: &Path) -> Option<String> {
     let line = build_line(install_dir)?;
+    // Los paquetes del fork anotan la fecha: "built 2026-12-05".
+    for token in line.split_whitespace() {
+        let v = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '-');
+        let parts: Vec<&str> = v.split('-').collect();
+        if parts.len() == 3
+            && parts[0].len() == 4
+            && parts[1].len() == 2
+            && parts[2].len() == 2
+            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
+        {
+            return Some(parts.join("."));
+        }
+    }
     for token in line.split_whitespace() {
         let v = token.trim_start_matches('v').trim_end_matches(',');
         let core: String = v

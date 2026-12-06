@@ -36,7 +36,10 @@ struct Cli {
     dir: Option<PathBuf>,
     #[arg(long, value_name = "RUTA")]
     game: Option<PathBuf>,
-    /// `auto`, `nvidia` o `amd`.
+    /// Perfil: `official` o `larp-amd`.
+    #[arg(long, value_name = "PERFIL")]
+    profile: Option<String>,
+    /// `auto`, `nvidia` o `amd` (solo perfil oficial).
     #[arg(long, default_value = "auto")]
     channel: String,
     /// Versión de larp a instalar (por ejemplo 1.1.4). Vacío = la última.
@@ -76,13 +79,28 @@ fn resolve_install_dir(cli: &Cli) -> PathBuf {
         return dir.clone();
     }
     let settings = Settings::load();
-    if !settings.dir.is_empty() {
+    let profile = cli
+        .profile
+        .clone()
+        .unwrap_or_else(|| settings.profile.clone());
+    if profile == "larp-amd" {
+        if !settings.dir_fork.is_empty() {
+            return PathBuf::from(&settings.dir_fork);
+        }
+        return larp_launcher_win_core::detect::default_fork_dir();
+    }
+    if !settings.dir_official.is_empty() {
+        return PathBuf::from(&settings.dir_official);
+    }
+    if settings.profile == "official" && !settings.dir.is_empty() {
         let path = PathBuf::from(&settings.dir);
         if path.exists() {
             return path;
         }
     }
-    detect::find_install().unwrap_or_else(larp_launcher_win_core::settings::default_install_dir)
+    larp_launcher_win_core::detect::find_install()
+        .filter(|dir| larp_launcher_win_core::detect::installed_profile(dir) != Some("larp-amd"))
+        .unwrap_or_else(larp_launcher_win_core::settings::default_install_dir)
 }
 
 fn resolve_game(cli: &Cli, settings: &Settings) -> Option<PathBuf> {
@@ -100,6 +118,11 @@ fn resolve_game(cli: &Cli, settings: &Settings) -> Option<PathBuf> {
 fn headless(cli: Cli) -> Result<ExitCode> {
     let install_dir = resolve_install_dir(&cli);
     let mut settings = Settings::load();
+    if let Some(profile) = &cli.profile {
+        if profile == "larp-amd" || profile == "official" {
+            settings.profile = profile.clone();
+        }
+    }
     let game = resolve_game(&cli, &settings);
     if let Some(game) = &game {
         settings.game_exe = game.to_string_lossy().to_string();
@@ -119,6 +142,7 @@ fn headless(cli: Cli) -> Result<ExitCode> {
         if detect::game_running() {
             bail!("cierra el título antes de cambiar la instalación");
         }
+        let profile = settings.profile.clone();
         let target = cli
             .larp_version
             .clone()
@@ -127,12 +151,51 @@ fn headless(cli: Cli) -> Result<ExitCode> {
                     .then(|| settings.install_version.clone())
             })
             .unwrap_or_default();
-        let previous = release::installed_version(&install_dir);
+        let state = detect::launcher_state(&install_dir);
+        let previous_profile = detect::installed_profile(&install_dir);
+        let previous_version = if profile == "larp-amd" {
+            state.as_ref().map(|(_, v)| v.clone())
+        } else {
+            release::installed_version(&install_dir)
+        };
         let previous_channel = release::installed_channel(&install_dir);
         let mut zip = cli.package.clone();
         let mut clean_bin = true;
-        if zip.is_none() {
-            let release = if target.trim().is_empty() {
+        let installed_version: String;
+
+        if profile == "larp-amd" {
+            let fork = if target.trim().is_empty() {
+                release::latest_larp_amd(settings.include_fork_tests)?
+            } else {
+                release::find_larp_amd(&target, settings.include_fork_tests)?
+            };
+            println!(
+                "perfil larp-amd · instalado: {} · seleccionada: {}",
+                previous_version.as_deref().unwrap_or("ninguna"),
+                fork.label()
+            );
+            if cli.update
+                && previous_profile == Some("larp-amd")
+                && target.trim().is_empty()
+                && previous_version.as_deref() == Some(fork.version.as_str())
+            {
+                println!("ya está al día");
+                return Ok(ExitCode::SUCCESS);
+            }
+            installed_version = fork.version.clone();
+            if zip.is_none() {
+                println!(
+                    "descargando {} ({:.0} MB)",
+                    fork.full.name,
+                    fork.full.size as f64 / 1024.0 / 1024.0
+                );
+                zip = Some(install::download_asset(
+                    &fork.full,
+                    &ConsoleSink::default(),
+                )?);
+            }
+        } else {
+            let newest = if target.trim().is_empty() {
                 release::latest(channel, false)?
             } else {
                 release::find(channel, &target, false)?
@@ -140,52 +203,81 @@ fn headless(cli: Cli) -> Result<ExitCode> {
             println!(
                 "canal {} · instalado: {} · seleccionada: {}",
                 channel.label(),
-                previous.as_deref().unwrap_or("ninguna"),
-                release.label()
+                previous_version.as_deref().unwrap_or("ninguna"),
+                newest.label()
             );
-            let updating = cli.update && previous.is_some();
-            if updating
+            if cli.update
                 && previous_channel == Some(channel.id())
                 && target.trim().is_empty()
-                && !release::is_newer(previous.as_deref().unwrap_or("0.0.0"), &release.version)
+                && !release::is_newer(
+                    previous_version.as_deref().unwrap_or("0.0.0"),
+                    &newest.version,
+                )
             {
                 println!("ya está al día");
                 return Ok(ExitCode::SUCCESS);
             }
-            let asset = if updating {
-                release
-                    .update
-                    .clone()
-                    .unwrap_or_else(|| release.full.clone())
-            } else {
-                release.full.clone()
-            };
-            clean_bin = !asset.name.to_ascii_lowercase().contains("update");
-            println!(
-                "descargando {} ({:.0} MB)",
-                asset.name,
-                asset.size as f64 / 1024.0 / 1024.0
-            );
-            zip = Some(install::download_asset(&asset, &ConsoleSink::default())?);
+            installed_version = newest.version.clone();
+            if zip.is_none() {
+                let asset = if cli.update {
+                    newest.update.clone().unwrap_or_else(|| newest.full.clone())
+                } else {
+                    newest.full.clone()
+                };
+                clean_bin = !asset.name.to_ascii_lowercase().contains("update");
+                println!(
+                    "descargando {} ({:.0} MB)",
+                    asset.name,
+                    asset.size as f64 / 1024.0 / 1024.0
+                );
+                zip = Some(install::download_asset(&asset, &ConsoleSink::default())?);
+            }
         }
+
         if let Some(path) = &zip {
-            // Un ZIP local puede ser FULL o UPDATE.
-            if cli.update {
+            if target.trim().is_empty()
+                && previous_version.as_deref() != Some(installed_version.as_str())
+            {
+                clean_bin = true;
+            }
+            if profile == "larp-amd" {
+                clean_bin = true;
+            } else if cli.update {
                 clean_bin = install::is_full_zip(path);
             } else if !install::is_full_zip(path) {
                 clean_bin = false;
             }
         }
+
         install::install_package(
             zip.as_deref().unwrap_or(Path::new("")),
             &install_dir,
             clean_bin,
             &ConsoleSink::default(),
         )?;
+
         let got = release::installed_version(&install_dir);
         let got_channel = release::installed_channel(&install_dir);
-        if settings.clear_cache_on_switch
-            && (previous.as_deref() != got.as_deref() || previous_channel != got_channel)
+        let label_profile = if profile == "larp-amd" {
+            "larp-amd"
+        } else {
+            "official"
+        };
+        let state_version = if profile == "larp-amd" {
+            if installed_version.is_empty() {
+                target.clone()
+            } else {
+                installed_version.clone()
+            }
+        } else {
+            got.clone().unwrap_or_default()
+        };
+        install::write_launcher_state(&install_dir, label_profile, &state_version)?;
+
+        if profile == "official"
+            && settings.clear_cache_on_switch
+            && (previous_version.as_deref() != Some(state_version.as_str())
+                || previous_channel != got_channel)
         {
             println!("limpiando la caché de shaders porque cambia la versión o el canal…");
             let _ = install::clear_cache(&install_dir, &ConsoleSink::default());
@@ -196,9 +288,10 @@ fn headless(cli: Cli) -> Result<ExitCode> {
         }
         settings.save()?;
         println!(
-            "instalado en {} · versión {} · canal {}",
+            "instalado en {} · perfil {} · versión {} · canal {}",
             install_dir.display(),
-            got.unwrap_or_else(|| "?".into()),
+            label_profile,
+            state_version,
             got_channel.unwrap_or("?")
         );
     }
@@ -218,13 +311,24 @@ fn check(
 ) -> Result<ExitCode> {
     let paths = detect::larp_paths(install_dir);
     let installed = detect::is_install(install_dir);
-    let version = release::installed_version(install_dir);
+    let profile = settings.profile.clone();
+    let state = detect::launcher_state(install_dir);
+    let installed_profile = detect::installed_profile(install_dir);
+    let version = if profile == "larp-amd" {
+        state.as_ref().map(|(_, v)| v.clone())
+    } else {
+        release::installed_version(install_dir)
+    };
     let installed_channel = release::installed_channel(install_dir);
     let channel = settings.channel().resolve();
-    let releases = release::list(channel, false).ok();
+    let releases = if profile == "larp-amd" {
+        release::list_larp_amd(settings.include_fork_tests).ok()
+    } else {
+        release::list(channel, false).ok()
+    };
     let latest = releases.as_ref().and_then(|list| list.first()).cloned();
     let nv = install_dir.join("bin/larp.exe");
-    let nv_status = if installed && nv.is_file() {
+    let nv_status = if profile == "official" && installed && nv.is_file() {
         Some(detect::nv_profile_status(&nv))
     } else {
         None
@@ -233,7 +337,9 @@ fn check(
     if json {
         let value = serde_json::json!({
             "gpu": gpu,
+            "profile": profile,
             "channel": channel.id(),
+            "installed_profile": installed_profile,
             "install_dir": install_dir,
             "installed": installed,
             "version": version,
@@ -259,7 +365,22 @@ fn check(
             .map(|m| format!(" · {} GB", (m as f64 / 1024.0).round()))
             .unwrap_or_default()
     );
-    println!("  Canal:         {}", channel.label());
+    println!(
+        "  Perfil:        {}",
+        if profile == "larp-amd" {
+            "larp-amd (AMD)"
+        } else {
+            "official"
+        }
+    );
+    println!(
+        "  Canal:         {}",
+        if profile == "larp-amd" {
+            "larp-amd"
+        } else {
+            channel.label()
+        }
+    );
     println!(
         "  Instalación:   {} · {}",
         install_dir.display(),
@@ -267,6 +388,10 @@ fn check(
             .as_deref()
             .map(|v| format!("v{v}"))
             .unwrap_or_else(|| "sin instalar".into())
+    );
+    println!(
+        "  Perfil inst.:  {}",
+        installed_profile.unwrap_or("desconocido")
     );
     println!(
         "  Canal inst.:   {}",
@@ -280,7 +405,7 @@ fn check(
             .unwrap_or_else(|| "no se pudo consultar".into())
     );
     if let Some(list) = &releases {
-        let versions: Vec<String> = list.iter().map(|r| format!("v{}", r.version)).collect();
+        let versions: Vec<String> = list.iter().map(|r| r.label()).collect();
         println!("  Versiones:     {}", versions.join(", "));
     }
     println!(

@@ -289,6 +289,51 @@ impl Config {
     }
 }
 
+/// Variables propias de larp-amd. Se quitan al volver al perfil oficial.
+pub fn apply_fork(env: &mut EnvFile, settings: &crate::settings::Settings) {
+    if !settings.is_fork() {
+        for key in [
+            "LARP_HEAP_FIRST_LANE",
+            "LARP_HOST_MAX_WAVE",
+            "LARP_FSR_FG_VERSION",
+            "LARP_MNK",
+            "LARP_D3D12_DRED",
+        ] {
+            env.remove(key);
+        }
+        return;
+    }
+    match settings.heap_first_lane.as_str() {
+        "on" => env.set("LARP_HEAP_FIRST_LANE", "1"),
+        "off" => env.set("LARP_HEAP_FIRST_LANE", "0"),
+        _ => {
+            env.remove("LARP_HEAP_FIRST_LANE");
+        }
+    }
+    match settings.wave_lanes.as_str() {
+        "32" | "64" => env.set("LARP_HOST_MAX_WAVE", settings.wave_lanes.trim()),
+        _ => {
+            env.remove("LARP_HOST_MAX_WAVE");
+        }
+    }
+    match settings.fsr_fg_version.as_str() {
+        "3.1" | "4.0" => env.set("LARP_FSR_FG_VERSION", settings.fsr_fg_version.trim()),
+        _ => {
+            env.remove("LARP_FSR_FG_VERSION");
+        }
+    }
+    if settings.darner_mouse {
+        env.set("LARP_MNK", "1");
+    } else {
+        env.remove("LARP_MNK");
+    }
+    if settings.gpu_debug {
+        env.set("LARP_D3D12_DRED", "1");
+    } else {
+        env.remove("LARP_D3D12_DRED");
+    }
+}
+
 /// Ruta `.../bin/fsr` que generó el propio lanzador para un paquete de larp.
 fn managed_fsr_path(value: &str) -> bool {
     let text = value.replace('\\', "/").to_ascii_lowercase();

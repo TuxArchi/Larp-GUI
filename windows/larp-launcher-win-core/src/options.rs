@@ -43,6 +43,13 @@ impl OptionsIni {
         self.lines.push(rendered);
     }
 
+    pub fn remove(&mut self, key: &str) {
+        self.lines.retain(|line| match split(line) {
+            Some((k, _)) => k != key,
+            None => true,
+        });
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let mut text = String::new();
         for line in &self.lines {

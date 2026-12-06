@@ -262,6 +262,10 @@ impl App {
 
     // ------------------------------------------------------------- estado
 
+    pub(crate) fn is_fork(&self) -> bool {
+        self.settings.is_fork()
+    }
+
     pub(crate) fn refresh(&mut self) {
         self.gpu = detect::gpu();
         self.memory = detect::memory();
@@ -272,7 +276,13 @@ impl App {
         self.dirs = detect::larp_dirs(&self.env);
         self.options = OptionsIni::load(&self.install_dir.join("options.ini"));
         self.installed = detect::is_install(&self.install_dir);
-        self.version = release::installed_version(&self.install_dir);
+        self.version = if self.is_fork() {
+            detect::launcher_state(&self.install_dir)
+                .map(|(_, version)| version)
+                .filter(|version| !version.is_empty())
+        } else {
+            release::installed_version(&self.install_dir)
+        };
         self.prepared = detect::prefix_ready(&self.dirs);
         self.d3dcompiler = detect::native_d3dcompiler(&self.dirs);
         self.game = if self.cfg.game_exe.trim().is_empty() {
@@ -333,12 +343,25 @@ impl App {
                 Some(latest) => format!("{} (v{})", i18n::tr("Última"), latest.version),
                 None => i18n::tr("Última").to_string(),
             }
+        } else if self.is_fork() {
+            self.settings
+                .install_version
+                .trim_start_matches('v')
+                .to_string()
         } else {
             format!("v{}", self.settings.install_version)
         }
     }
 
     pub(crate) fn update_available(&self) -> bool {
+        if self.is_fork() {
+            return match (&self.release, &self.version) {
+                (Some(release), Some(installed)) => {
+                    !release.version.eq_ignore_ascii_case(installed)
+                }
+                _ => false,
+            };
+        }
         match (&self.release, &self.version) {
             (Some(release), Some(installed)) => release::is_newer(installed, &release.version),
             _ => false,
@@ -373,6 +396,11 @@ impl App {
 
     pub(crate) fn save_now(&mut self) {
         self.settings.dir = self.install_dir.to_string_lossy().to_string();
+        if self.settings.is_fork() {
+            self.settings.dir_fork = self.settings.dir.clone();
+        } else {
+            self.settings.dir_official = self.settings.dir.clone();
+        }
         self.settings.console = self.console.clone();
         self.settings.lang = i18n::code().to_string();
         self.settings.screen = self.screen.code().to_string();
@@ -380,6 +408,7 @@ impl App {
 
         self.cfg
             .apply_to(&mut self.env, &self.install_dir, &self.gpu);
+        larp_launcher_core::config::apply_fork(&mut self.env, &self.settings);
         self.cfg.apply_options(&self.install_dir);
         if let Err(err) = self.env.save(&self.env_path) {
             self.say(
@@ -429,11 +458,60 @@ impl App {
         };
         self.install_dir = dir;
         self.settings.dir = self.install_dir.to_string_lossy().to_string();
+        if self.settings.is_fork() {
+            self.settings.dir_fork = self.settings.dir.clone();
+        } else {
+            self.settings.dir_official = self.settings.dir.clone();
+        }
         let _ = self.settings.save();
         self.refresh();
         self.options = OptionsIni::load(&self.install_dir.join("options.ini"));
         self.say(
             format!("carpeta de instalación: {}", self.install_dir.display()),
+            false,
+        );
+    }
+
+    pub(crate) fn set_profile(&mut self, profile: &str) {
+        if self.settings.profile == profile || !matches!(profile, "official" | "larp-amd") {
+            return;
+        }
+        if self.settings.is_fork() {
+            self.settings.dir_fork = self.install_dir.to_string_lossy().to_string();
+        } else {
+            self.settings.dir_official = self.install_dir.to_string_lossy().to_string();
+        }
+        self.settings.profile = profile.to_string();
+        self.settings.install_version.clear();
+        self.install_dir = if profile == "larp-amd" {
+            if self.settings.dir_fork.is_empty() {
+                detect::default_fork_dir()
+            } else {
+                PathBuf::from(&self.settings.dir_fork)
+            }
+        } else if self.settings.dir_official.is_empty() {
+            std::env::var_os("HOME")
+                .map(|h| PathBuf::from(h).join("Larp"))
+                .unwrap_or_else(|| PathBuf::from("Larp"))
+        } else {
+            PathBuf::from(&self.settings.dir_official)
+        };
+        self.settings.dir = self.install_dir.to_string_lossy().to_string();
+        self.update_rx = None;
+        self.releases.clear();
+        self.release = None;
+        self.update_error = None;
+        self.update_applied = false;
+        self.refresh();
+        self.setup = install::setup_check(&self.install_dir);
+        self.check_updates();
+        self.save_now();
+        self.say(
+            if profile == "larp-amd" {
+                "perfil larp-amd: paquetes del fork AMD, en su propia carpeta"
+            } else {
+                "perfil oficial: paquetes de larp"
+            },
             false,
         );
     }
@@ -513,9 +591,15 @@ impl App {
         let mut env = self.env.clone();
         let cfg = self.cfg.clone();
         let gpu = self.gpu.clone();
+        let settings = self.settings.clone();
+        let fork = settings.is_fork();
         let target = self.settings.install_version.trim().to_string();
         let chosen = self.selected_install();
-        let include_pre = self.settings.include_prerelease;
+        let include_pre = if fork {
+            settings.include_fork_tests
+        } else {
+            settings.include_prerelease
+        };
         let previous = self.version.clone();
         let dirs = self.dirs.clone();
         let clear_cache = self.settings.clear_cache_on_switch;
@@ -523,7 +607,13 @@ impl App {
             let release = match chosen {
                 Some(release) => release,
                 None => {
-                    let fetched = if target.is_empty() {
+                    let fetched = if fork {
+                        if target.is_empty() {
+                            release::latest_larp_amd(include_pre)
+                        } else {
+                            release::find_larp_amd(&target, include_pre)
+                        }
+                    } else if target.is_empty() {
                         release::latest(include_pre)
                     } else {
                         release::find(&target, include_pre)
@@ -542,7 +632,7 @@ impl App {
                 release.version, release.full.name
             ));
             sink.stage("descargar");
-            let download_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.78);
+            let download_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.70);
             let zip = match install::download_asset(&release.full, &download_sink) {
                 Ok(zip) => zip,
                 Err(err) => {
@@ -555,39 +645,53 @@ impl App {
                 return false;
             }
             sink.stage("instalar");
-            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.78, 1.0);
+            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.70, 0.86);
             if let Err(err) = install::install_package(&zip, &dir, &install_sink) {
                 sink.log(&format!("{err:#}"));
                 return false;
             }
-            let got = release::installed_version(&dir);
-            if got.as_deref() != Some(release.version.as_str()) {
-                sink.log(&i18n::tr_args(
-                    "aviso: se instaló v{} pero se esperaba v{}",
-                    &[&got.clone().unwrap_or_else(|| "?".into()), &release.version],
-                ));
-            }
-            if clear_cache && previous.as_deref() != got.as_deref() {
-                sink.stage("limpiar caché");
-                sink.log(i18n::tr(
-                    "limpiando la caché de shaders porque cambia la versión",
-                ));
-                if let Err(err) = install::clear_cache(&dirs, &sink) {
-                    sink.log(&format!("no pude limpiar la caché: {err:#}"));
+            if fork {
+                sink.stage("runner Linux/Proton");
+                match release::linux_runner(include_pre)
+                    .and_then(|asset| install::download_asset(&asset, &sink))
+                    .and_then(|runner| install::overlay_linux_runner(&runner, &dir, &sink))
+                {
+                    Ok(_) => {}
+                    Err(err) => {
+                        sink.log(&format!("no pude añadir el runner oficial: {err:#}"));
+                        return false;
+                    }
+                }
+                let _ = install::write_launcher_state(&dir, "larp-amd", &release.version);
+            } else {
+                let got = release::installed_version(&dir);
+                if got.as_deref() != Some(release.version.as_str()) {
+                    sink.log(&i18n::tr_args(
+                        "aviso: se instaló v{} pero se esperaba v{}",
+                        &[&got.clone().unwrap_or_else(|| "?".into()), &release.version],
+                    ));
+                }
+                let _ = install::write_launcher_state(&dir, "official", &release.version);
+                if clear_cache && previous.as_deref() != got.as_deref() {
+                    sink.stage("limpiar caché");
+                    sink.log(i18n::tr(
+                        "limpiando la caché de shaders porque cambia la versión",
+                    ));
+                    if let Err(err) = install::clear_cache(&dirs, &sink) {
+                        sink.log(&format!("no pude limpiar la caché: {err:#}"));
+                    }
                 }
             }
             sink.stage("configurar");
             cfg.apply_to(&mut env, &dir, &gpu);
+            larp_launcher_core::config::apply_fork(&mut env, &settings);
             cfg.apply_options(&dir);
             if let Err(err) = env.save(&env_path) {
                 sink.log(&format!("no pude escribir {}: {err}", env_path.display()));
             }
             sink.stage("listo");
             sink.progress(Some(1.0));
-            sink.log(&format!(
-                "instalación completada: v{}",
-                got.unwrap_or_else(|| "?".into())
-            ));
+            sink.log(&format!("instalación completada: v{}", release.version));
             true
         });
         self.start_job(job, JobKind::Install);
@@ -624,28 +728,57 @@ impl App {
         let mut env = self.env.clone();
         let cfg = self.cfg.clone();
         let gpu = self.gpu.clone();
+        let settings = self.settings.clone();
+        let fork = settings.is_fork();
+        let include_pre = if fork {
+            settings.include_fork_tests
+        } else {
+            settings.include_prerelease
+        };
         let previous = self.version.clone();
         let dirs = self.dirs.clone();
         let clear_cache = self.settings.clear_cache_on_switch;
         let job = Job::spawn_task(i18n::tr("Instalando desde ZIP"), move |sink| {
             sink.stage("instalar");
-            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.95);
+            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.85);
             if let Err(err) = install::install_package(&path, &dir, &install_sink) {
                 sink.log(&format!("{err:#}"));
                 return false;
             }
-            let got = release::installed_version(&dir);
-            if clear_cache && previous.as_deref() != got.as_deref() {
-                sink.stage("limpiar caché");
-                sink.log(i18n::tr(
-                    "limpiando la caché de shaders porque cambia la versión",
-                ));
-                if let Err(err) = install::clear_cache(&dirs, &sink) {
-                    sink.log(&format!("no pude limpiar la caché: {err:#}"));
+            if fork {
+                sink.stage("runner Linux/Proton");
+                match release::linux_runner(include_pre)
+                    .and_then(|asset| install::download_asset(&asset, &sink))
+                    .and_then(|runner| install::overlay_linux_runner(&runner, &dir, &sink))
+                {
+                    Ok(_) => {}
+                    Err(err) => {
+                        sink.log(&format!("no pude añadir el runner oficial: {err:#}"));
+                        return false;
+                    }
+                }
+                let got = release::installed_version(&dir).unwrap_or_default();
+                let _ = install::write_launcher_state(&dir, "larp-amd", &got);
+            } else {
+                let got = release::installed_version(&dir);
+                let _ = install::write_launcher_state(
+                    &dir,
+                    "official",
+                    &got.clone().unwrap_or_default(),
+                );
+                if clear_cache && previous.as_deref() != got.as_deref() {
+                    sink.stage("limpiar caché");
+                    sink.log(i18n::tr(
+                        "limpiando la caché de shaders porque cambia la versión",
+                    ));
+                    if let Err(err) = install::clear_cache(&dirs, &sink) {
+                        sink.log(&format!("no pude limpiar la caché: {err:#}"));
+                    }
                 }
             }
             sink.stage("configurar");
             cfg.apply_to(&mut env, &dir, &gpu);
+            larp_launcher_core::config::apply_fork(&mut env, &settings);
             cfg.apply_options(&dir);
             if let Err(err) = env.save(&env_path) {
                 sink.log(&format!("no pude escribir {}: {err}", env_path.display()));
@@ -674,28 +807,43 @@ impl App {
         let mut env = self.env.clone();
         let cfg = self.cfg.clone();
         let gpu = self.gpu.clone();
-        let include_pre = self.settings.include_prerelease;
+        let settings = self.settings.clone();
+        let fork = settings.is_fork();
+        let include_pre = if fork {
+            settings.include_fork_tests
+        } else {
+            settings.include_prerelease
+        };
         let previous = self.version.clone();
         let dirs = self.dirs.clone();
         let clear_cache = self.settings.clear_cache_on_switch;
         let job = Job::spawn_task(i18n::tr("Actualizando larp"), move |sink| {
-            let release = match release::latest(include_pre) {
+            let release = if fork {
+                release::latest_larp_amd(include_pre)
+            } else {
+                release::latest(include_pre)
+            };
+            let release = match release {
                 Ok(release) => release,
                 Err(err) => {
                     sink.log(&format!("no pude consultar GitHub: {err:#}"));
                     return false;
                 }
             };
-            let asset = release
-                .update
-                .clone()
-                .unwrap_or_else(|| release.full.clone());
+            let asset = if fork {
+                release.full.clone()
+            } else {
+                release
+                    .update
+                    .clone()
+                    .unwrap_or_else(|| release.full.clone())
+            };
             sink.log(&format!(
                 "actualizando a {} · {}",
                 release.version, asset.name
             ));
             sink.stage("descargar");
-            let download_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.78);
+            let download_sink = crate::job::ScopedSink::new(sink.clone(), 0.0, 0.70);
             let zip = match install::download_asset(&asset, &download_sink) {
                 Ok(zip) => zip,
                 Err(err) => {
@@ -708,39 +856,53 @@ impl App {
                 return false;
             }
             sink.stage("instalar");
-            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.78, 1.0);
+            let install_sink = crate::job::ScopedSink::new(sink.clone(), 0.70, 0.86);
             if let Err(err) = install::install_package(&zip, &dir, &install_sink) {
                 sink.log(&format!("{err:#}"));
                 return false;
             }
-            let got = release::installed_version(&dir);
-            if got.as_deref() != Some(release.version.as_str()) {
-                sink.log(&i18n::tr_args(
-                    "aviso: se instaló v{} pero se esperaba v{}",
-                    &[&got.clone().unwrap_or_else(|| "?".into()), &release.version],
-                ));
-            }
-            if clear_cache && previous.as_deref() != got.as_deref() {
-                sink.stage("limpiar caché");
-                sink.log(i18n::tr(
-                    "limpiando la caché de shaders porque cambia la versión",
-                ));
-                if let Err(err) = install::clear_cache(&dirs, &sink) {
-                    sink.log(&format!("no pude limpiar la caché: {err:#}"));
+            if fork {
+                sink.stage("runner Linux/Proton");
+                match release::linux_runner(include_pre)
+                    .and_then(|asset| install::download_asset(&asset, &sink))
+                    .and_then(|runner| install::overlay_linux_runner(&runner, &dir, &sink))
+                {
+                    Ok(_) => {}
+                    Err(err) => {
+                        sink.log(&format!("no pude añadir el runner oficial: {err:#}"));
+                        return false;
+                    }
+                }
+                let _ = install::write_launcher_state(&dir, "larp-amd", &release.version);
+            } else {
+                let got = release::installed_version(&dir);
+                if got.as_deref() != Some(release.version.as_str()) {
+                    sink.log(&i18n::tr_args(
+                        "aviso: se instaló v{} pero se esperaba v{}",
+                        &[&got.clone().unwrap_or_else(|| "?".into()), &release.version],
+                    ));
+                }
+                let _ = install::write_launcher_state(&dir, "official", &release.version);
+                if clear_cache && previous.as_deref() != got.as_deref() {
+                    sink.stage("limpiar caché");
+                    sink.log(i18n::tr(
+                        "limpiando la caché de shaders porque cambia la versión",
+                    ));
+                    if let Err(err) = install::clear_cache(&dirs, &sink) {
+                        sink.log(&format!("no pude limpiar la caché: {err:#}"));
+                    }
                 }
             }
             sink.stage("configurar");
             cfg.apply_to(&mut env, &dir, &gpu);
+            larp_launcher_core::config::apply_fork(&mut env, &settings);
             cfg.apply_options(&dir);
             if let Err(err) = env.save(&env_path) {
                 sink.log(&format!("no pude escribir {}: {err}", env_path.display()));
             }
             sink.stage("listo");
             sink.progress(Some(1.0));
-            sink.log(&format!(
-                "actualización completada: v{}",
-                got.unwrap_or_else(|| "?".into())
-            ));
+            sink.log(&format!("actualización completada: v{}", release.version));
             true
         });
         self.start_job(job, JobKind::Update);
@@ -1060,9 +1222,19 @@ impl App {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let include_pre = self.settings.include_prerelease;
+        let fork = self.is_fork();
+        let include_pre = if fork {
+            self.settings.include_fork_tests
+        } else {
+            self.settings.include_prerelease
+        };
         std::thread::spawn(move || {
-            let _ = tx.send(release::list(include_pre).map_err(|e| format!("{e:#}")));
+            let list = if fork {
+                release::list_larp_amd(include_pre)
+            } else {
+                release::list(include_pre)
+            };
+            let _ = tx.send(list.map_err(|e| format!("{e:#}")));
         });
         self.update_rx = Some(rx);
         self.update_checked = true;

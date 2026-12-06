@@ -233,6 +233,45 @@ pub fn install_package(zip: &Path, install_dir: &Path, sink: &dyn Sink) -> Resul
     Ok(copied)
 }
 
+/// Copia `linux/` y el README del paquete oficial sobre una instalación del fork.
+pub fn overlay_linux_runner(zip: &Path, install_dir: &Path, sink: &dyn Sink) -> Result<u64> {
+    let root = extract_package(zip, sink)?;
+    let linux = root.join("linux");
+    if !linux.join("run.sh").is_file() {
+        let staging = if root.file_name().is_some_and(|n| n == "Larp") {
+            root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
+        } else {
+            root.clone()
+        };
+        let _ = std::fs::remove_dir_all(&staging);
+        bail!("el paquete oficial no contiene linux/run.sh");
+    }
+    sink.log("copiando el runner Linux/Proton oficial");
+    let mut copied = merge_tree(&linux, &install_dir.join("linux"))?;
+    let readme = root.join("README-LINUX.txt");
+    if readme.is_file() {
+        std::fs::copy(&readme, install_dir.join("README-LINUX.txt"))?;
+        copied += 1;
+    }
+    crate::runner::make_scripts_executable(install_dir)?;
+    let staging = if root.file_name().is_some_and(|n| n == "Larp") {
+        root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
+    } else {
+        root.clone()
+    };
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(copied)
+}
+
+pub fn write_launcher_state(
+    install_dir: &Path,
+    profile: &str,
+    version: &str,
+) -> std::io::Result<()> {
+    let text = format!("profile={profile}\nversion={version}\n");
+    std::fs::write(install_dir.join(".larp-launcher-state"), text)
+}
+
 /// Estado leído con `setup.sh --check` (sin modificar nada).
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct SetupStatus {

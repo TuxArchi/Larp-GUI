@@ -199,8 +199,28 @@ pub fn install_package(
                 .with_context(|| format!("no pude borrar {}", bin.display()))?;
         }
     }
+    let preserve = [
+        "options.ini",
+        "bindings.ini",
+        "controls.ini",
+        "game-dir.txt",
+        "launcher.ini",
+    ];
+    let saved: Vec<(String, Vec<u8>)> = preserve
+        .iter()
+        .filter_map(|name| {
+            let path = install_dir.join(name);
+            std::fs::read(&path)
+                .ok()
+                .map(|bytes| (name.to_string(), bytes))
+        })
+        .collect();
     sink.log(&format!("copiando en {}", install_dir.display()));
     let copied = merge_tree(&root, install_dir)?;
+    for (name, bytes) in saved {
+        std::fs::write(install_dir.join(&name), bytes)?;
+        sink.log(&format!("conservado {name}"));
+    }
     let staging = if root.file_name().is_some_and(|n| n == "Larp") {
         root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
     } else {
@@ -220,13 +240,27 @@ pub fn is_full_zip(zip: &Path) -> bool {
         return false;
     };
     let mut found = false;
-    for name in ["Larp/bin/msvcp140.dll", "Larp/bin/D3D12/D3D12Core.dll"] {
+    for name in [
+        "Larp/bin/msvcp140.dll",
+        "Larp/bin/D3D12/D3D12Core.dll",
+        "bin/msvcp140.dll",
+        "bin/D3D12/D3D12Core.dll",
+    ] {
         if archive.by_name(name).is_ok() {
             found = true;
             break;
         }
     }
     found
+}
+
+pub fn write_launcher_state(
+    install_dir: &Path,
+    profile: &str,
+    version: &str,
+) -> std::io::Result<()> {
+    let text = format!("profile={profile}\nversion={version}\n");
+    std::fs::write(install_dir.join(".larp-launcher-state"), text)
 }
 
 pub fn write_game_dir(install_dir: &Path, game_dir: &Path) -> std::io::Result<()> {

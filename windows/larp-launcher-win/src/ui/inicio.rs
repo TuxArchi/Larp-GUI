@@ -45,9 +45,18 @@ impl App {
                 i18n::tr("No pude detectar la GPU; elige el canal NVIDIA o AMD en Ajustes."),
             );
         }
-        for note in larp_launcher_win_core::install::gpu_caveats(&self.gpu, self.channel()) {
+        if !self.is_fork() {
+            for note in larp_launcher_win_core::install::gpu_caveats(&self.gpu, self.channel()) {
+                ui.add_space(6.0);
+                widgets::notice(ui, widgets::Kind::Warn, &note);
+            }
+        } else {
             ui.add_space(6.0);
-            widgets::notice(ui, widgets::Kind::Warn, &note);
+            widgets::notice(
+                ui,
+                widgets::Kind::Info,
+                "Perfil larp-amd: paquete completo del fork de la comunidad, con correcciones para AMD Radeon. No se mezcla con la instalación oficial.",
+            );
         }
         if self.channel_mismatch() {
             ui.add_space(6.0);
@@ -419,11 +428,21 @@ impl App {
                 i18n::tr("Instalar larp").into(),
                 format!(
                     "{} ({size}).\n{} · {}",
-                    i18n::tr(
-                        "Descarga el paquete Windows, lo coloca en su carpeta y prepara la configuración.",
-                    ),
-                    i18n::tr("Canal"),
-                    self.channel().label()
+                    if self.is_fork() {
+                        i18n::tr(
+                            "Descarga el paquete completo de larp-amd, lo coloca en su carpeta y prepara la configuración.",
+                        )
+                    } else {
+                        i18n::tr(
+                            "Descarga el paquete Windows, lo coloca en su carpeta y prepara la configuración.",
+                        )
+                    },
+                    i18n::tr("Perfil"),
+                    if self.is_fork() {
+                        "larp-amd".to_string()
+                    } else {
+                        self.channel().label().to_string()
+                    }
                 ),
             );
         }
@@ -496,15 +515,25 @@ impl App {
                     .map(|v| format!("v{v}"))
                     .unwrap_or_else(|| i18n::tr("sin instalar").into()),
                 i18n::tr("Versión"),
-                self.installed_channel
-                    .map(|c| if c == "amd" { "AMD" } else { "NVIDIA" })
-                    .unwrap_or("")
-                    .to_string(),
+                if self.is_fork() {
+                    "larp-amd".to_string()
+                } else {
+                    self.installed_channel
+                        .map(|c| if c == "amd" { "AMD" } else { "NVIDIA" })
+                        .unwrap_or("")
+                        .to_string()
+                },
             ),
             (
-                self.channel().label().to_string(),
+                if self.is_fork() {
+                    "larp-amd".to_string()
+                } else {
+                    self.channel().label().to_string()
+                },
                 i18n::tr("Canal"),
-                if self.channel() == Channel::Amd {
+                if self.is_fork() {
+                    i18n::tr("fork AMD").into()
+                } else if self.channel() == Channel::Amd {
                     i18n::tr("AMD test").into()
                 } else {
                     String::new()

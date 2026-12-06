@@ -10,6 +10,25 @@ pub struct Settings {
     /// Carpeta donde está el paquete de larp (la que contiene `bin/` y `linux/`).
     #[serde(default)]
     pub dir: String,
+    /// `official` o `larp-amd`.
+    #[serde(default = "default_profile")]
+    pub profile: String,
+    #[serde(default)]
+    pub dir_official: String,
+    #[serde(default)]
+    pub dir_fork: String,
+    #[serde(default)]
+    pub include_fork_tests: bool,
+    #[serde(default = "default_fork_option")]
+    pub heap_first_lane: String,
+    #[serde(default = "default_fork_option")]
+    pub wave_lanes: String,
+    #[serde(default = "default_fork_option")]
+    pub fsr_fg_version: String,
+    #[serde(default)]
+    pub darner_mouse: bool,
+    #[serde(default)]
+    pub gpu_debug: bool,
     /// `series-x` o `series-s`.
     #[serde(default = "default_console")]
     pub console: String,
@@ -59,11 +78,26 @@ fn default_lang() -> String {
 fn default_console() -> String {
     String::new()
 }
+fn default_profile() -> String {
+    "official".into()
+}
+fn default_fork_option() -> String {
+    "default".into()
+}
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             dir: String::new(),
+            profile: default_profile(),
+            dir_official: String::new(),
+            dir_fork: String::new(),
+            include_fork_tests: false,
+            heap_first_lane: default_fork_option(),
+            wave_lanes: default_fork_option(),
+            fsr_fg_version: default_fork_option(),
+            darner_mouse: false,
+            gpu_debug: false,
             console: default_console(),
             install_version: String::new(),
             notify_updates: true,
@@ -104,9 +138,30 @@ pub fn log_path() -> PathBuf {
 }
 
 impl Settings {
+    pub fn is_fork(&self) -> bool {
+        self.profile == "larp-amd"
+    }
+
     pub fn load() -> Self {
         let text = std::fs::read_to_string(config_path()).unwrap_or_default();
-        toml::from_str(&text).unwrap_or_default()
+        let mut settings: Self = toml::from_str(&text).unwrap_or_default();
+        settings.normalize();
+        settings
+    }
+
+    fn normalize(&mut self) {
+        if !matches!(self.profile.as_str(), "official" | "larp-amd") {
+            self.profile = "official".into();
+        }
+        if !matches!(self.heap_first_lane.as_str(), "default" | "on" | "off") {
+            self.heap_first_lane = "default".into();
+        }
+        if !matches!(self.wave_lanes.as_str(), "default" | "32" | "64") {
+            self.wave_lanes = "default".into();
+        }
+        if !matches!(self.fsr_fg_version.as_str(), "default" | "3.1" | "4.0") {
+            self.fsr_fg_version = "default".into();
+        }
     }
 
     pub fn save(&self) -> std::io::Result<()> {

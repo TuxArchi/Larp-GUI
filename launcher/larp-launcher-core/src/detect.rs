@@ -522,6 +522,48 @@ pub fn memory() -> Memory {
 
 // ------------------------------------------------------- instalaciones
 
+pub fn default_fork_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Larp-AMD"))
+        .unwrap_or_else(|| PathBuf::from("Larp-AMD"))
+}
+
+/// Perfil y versión anotados por el lanzador tras instalar.
+pub fn launcher_state(install_dir: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(install_dir.join(".larp-launcher-state")).ok()?;
+    let mut profile = String::new();
+    let mut version = String::new();
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        match k.trim() {
+            "profile" => profile = v.trim().to_string(),
+            "version" => version = v.trim().to_string(),
+            _ => {}
+        }
+    }
+    (!profile.is_empty()).then_some((profile, version))
+}
+
+pub fn installed_profile(install_dir: &Path) -> Option<&'static str> {
+    if let Some((profile, _)) = launcher_state(install_dir) {
+        return match profile.as_str() {
+            "larp-amd" => Some("larp-amd"),
+            "official" => Some("official"),
+            _ => None,
+        };
+    }
+    let build = std::fs::read_to_string(install_dir.join("BUILD.txt")).ok()?;
+    if build.contains("iceboerg00/larp-amd") {
+        Some("larp-amd")
+    } else if build.to_ascii_lowercase().contains("larp") {
+        Some("official")
+    } else {
+        None
+    }
+}
+
 pub fn is_install(dir: &Path) -> bool {
     dir.join("bin/larp.exe").is_file() && dir.join("linux/run.sh").is_file()
 }
@@ -539,6 +581,8 @@ pub fn find_install() -> Option<PathBuf> {
     if let Some(home) = &home {
         candidates.push(home.join("Larp"));
         candidates.push(home.join("larp"));
+        candidates.push(home.join("Larp-AMD"));
+        candidates.push(home.join("Larp-amd"));
         candidates.push(home.join("Games/Larp"));
         candidates.push(home.join("Games/larp"));
     }

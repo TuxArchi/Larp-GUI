@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{anyhow, bail, Result};
 use clap::Parser;
-use larp_launcher_core::config::Config;
+use larp_launcher_core::config::{self, Config};
 use larp_launcher_core::detect;
 use larp_launcher_core::envfile::EnvFile;
 use larp_launcher_core::options::OptionsIni;
@@ -44,6 +44,9 @@ struct Cli {
     /// Ejecutable del título.
     #[arg(long, value_name = "RUTA")]
     game: Option<PathBuf>,
+    /// Perfil: `official` o `larp-amd`.
+    #[arg(long, value_name = "PERFIL")]
+    profile: Option<String>,
     /// Versión de larp a instalar (por ejemplo 1.1.4). Vacío = la última.
     #[arg(long = "larp-version", value_name = "VERSIÓN")]
     larp_version: Option<String>,
@@ -83,6 +86,24 @@ fn resolve_install_dir(cli: &Cli) -> PathBuf {
         return dir.clone();
     }
     let settings = Settings::load();
+    let profile = cli
+        .profile
+        .clone()
+        .unwrap_or_else(|| settings.profile.clone());
+    if profile == "larp-amd" {
+        let dir = if settings.dir_fork.is_empty() {
+            detect::default_fork_dir()
+        } else {
+            PathBuf::from(&settings.dir_fork)
+        };
+        return dir;
+    }
+    if !settings.dir_official.is_empty() {
+        let path = PathBuf::from(&settings.dir_official);
+        if path.exists() {
+            return path;
+        }
+    }
     if !settings.dir.is_empty() {
         let path = PathBuf::from(&settings.dir);
         if path.exists() {
@@ -127,16 +148,40 @@ fn headless(cli: Cli) -> Result<ExitCode> {
     }
 
     if cli.check {
-        return check(&install_dir, &env, &gpu, game.as_deref(), cli.json);
+        let mut settings = Settings::load();
+        if let Some(profile) = &cli.profile {
+            if profile == "larp-amd" || profile == "official" {
+                settings.profile = profile.clone();
+            }
+        }
+        return check(
+            &install_dir,
+            &settings,
+            &env,
+            &gpu,
+            game.as_deref(),
+            cli.json,
+        );
     }
 
     if cli.install || cli.update {
         if runner::game_running() {
             bail!("cierra el título antes de cambiar la instalación");
         }
-        let settings = Settings::load();
-        let previous = release::installed_version(&install_dir);
+        let mut settings = Settings::load();
+        if let Some(profile) = &cli.profile {
+            if profile == "larp-amd" || profile == "official" {
+                settings.profile = profile.clone();
+            }
+        }
+        let fork = settings.is_fork();
+        let previous = if fork {
+            detect::launcher_state(&install_dir).map(|(_, version)| version)
+        } else {
+            release::installed_version(&install_dir)
+        };
         let mut zip = cli.package.clone();
+        let mut chosen_fork = None;
         if zip.is_none() {
             let installed = previous.clone();
             let target = cli
@@ -147,11 +192,15 @@ fn headless(cli: Cli) -> Result<ExitCode> {
                         .then(|| settings.install_version.clone())
                 })
                 .unwrap_or_default();
-            let releases = release::list(false)?;
+            let releases = if fork {
+                release::list_larp_amd(settings.include_fork_tests)?
+            } else {
+                release::list(false)?
+            };
             let latest = releases
                 .first()
                 .cloned()
-                .ok_or_else(|| anyhow!("no hay releases Linux/Proton"))?;
+                .ok_or_else(|| anyhow!("no hay releases para el perfil elegido"))?;
             let chosen = if target.trim().is_empty() {
                 latest.clone()
             } else {
@@ -163,12 +212,11 @@ fn headless(cli: Cli) -> Result<ExitCode> {
                             || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
                     })
                     .cloned()
-                    .ok_or_else(|| {
-                        anyhow!("no encontré la versión {target} de larp con paquete Linux")
-                    })?
+                    .ok_or_else(|| anyhow!("no encontré la versión {target}"))?
             };
             println!(
-                "larp instalado: {} · seleccionada: v{} · última: v{}",
+                "perfil {} · instalado: {} · seleccionada: v{} · última: v{}",
+                if fork { "larp-amd" } else { "official" },
                 installed.as_deref().unwrap_or("ninguna"),
                 chosen.version,
                 latest.version
@@ -176,16 +224,25 @@ fn headless(cli: Cli) -> Result<ExitCode> {
             let updating = cli.update && installed.is_some();
             if updating
                 && target.trim().is_empty()
-                && !release::is_newer(installed.as_deref().unwrap_or("0.0.0"), &latest.version)
+                && if fork {
+                    installed.as_deref() == Some(latest.version.as_str())
+                } else {
+                    !release::is_newer(installed.as_deref().unwrap_or("0.0.0"), &latest.version)
+                }
             {
                 println!("ya está al día");
                 return Ok(ExitCode::SUCCESS);
             }
-            let asset = if updating {
+            let asset = if fork {
+                chosen.full.clone()
+            } else if updating {
                 chosen.update.clone().unwrap_or_else(|| chosen.full.clone())
             } else {
                 chosen.full.clone()
             };
+            if fork {
+                chosen_fork = Some(chosen.version.clone());
+            }
             println!(
                 "descargando {} ({:.0} MB)",
                 asset.name,
@@ -198,8 +255,33 @@ fn headless(cli: Cli) -> Result<ExitCode> {
             &install_dir,
             &ConsoleSink::default(),
         )?;
-        let got = release::installed_version(&install_dir);
-        if settings.clear_cache_on_switch && previous.as_deref() != got.as_deref() {
+        if fork {
+            let runner = release::linux_runner(settings.include_fork_tests)?;
+            println!(
+                "descargando el runner Linux/Proton oficial ({:.0} MB)",
+                runner.size as f64 / 1024.0 / 1024.0
+            );
+            let runner_zip = install::download_asset(&runner, &ConsoleSink::default())?;
+            install::overlay_linux_runner(&runner_zip, &install_dir, &ConsoleSink::default())?;
+            let version = chosen_fork
+                .or_else(|| cli.larp_version.clone())
+                .or_else(|| {
+                    (!settings.install_version.trim().is_empty())
+                        .then(|| settings.install_version.clone())
+                })
+                .or_else(|| release::installed_version(&install_dir))
+                .unwrap_or_default();
+            install::write_launcher_state(&install_dir, "larp-amd", &version)?;
+        } else {
+            let got = release::installed_version(&install_dir).unwrap_or_default();
+            install::write_launcher_state(&install_dir, "official", &got)?;
+        }
+        let got = if fork {
+            detect::launcher_state(&install_dir).map(|(_, version)| version)
+        } else {
+            release::installed_version(&install_dir)
+        };
+        if !fork && settings.clear_cache_on_switch && previous.as_deref() != got.as_deref() {
             println!("limpiando la caché de shaders porque cambia la versión…");
             let dirs = detect::larp_dirs(&env);
             match install::clear_cache(&dirs, &ConsoleSink::default()) {
@@ -207,9 +289,18 @@ fn headless(cli: Cli) -> Result<ExitCode> {
                 Err(err) => println!("aviso: no pude limpiar la caché: {err:#}"),
             }
         }
+        config::apply_fork(&mut env, &settings);
+        settings.dir = install_dir.to_string_lossy().to_string();
+        if fork {
+            settings.dir_fork = settings.dir.clone();
+        } else {
+            settings.dir_official = settings.dir.clone();
+        }
+        let _ = settings.save();
         println!(
-            "instalado en {} · versión {}",
+            "instalado en {} · perfil {} · versión {}",
             install_dir.display(),
+            if fork { "larp-amd" } else { "official" },
             got.unwrap_or_else(|| "?".into())
         );
     }
@@ -237,6 +328,7 @@ fn headless(cli: Cli) -> Result<ExitCode> {
 
 fn check(
     install_dir: &Path,
+    settings: &Settings,
     env: &EnvFile,
     gpu: &detect::Gpu,
     game: Option<&Path>,
@@ -248,8 +340,17 @@ fn check(
     let protons = detect::protons();
     let setup = install::setup_check(install_dir);
     let installed = detect::is_install(install_dir);
-    let version = release::installed_version(install_dir);
-    let releases = release::list(false).ok();
+    let fork = settings.is_fork();
+    let version = if fork {
+        detect::launcher_state(install_dir).map(|(_, version)| version)
+    } else {
+        release::installed_version(install_dir)
+    };
+    let releases = if fork {
+        release::list_larp_amd(settings.include_fork_tests).ok()
+    } else {
+        release::list(false).ok()
+    };
     let latest = releases.as_ref().and_then(|list| list.first()).cloned();
 
     if json {
@@ -263,6 +364,7 @@ fn check(
                 "pkexec": tools.pkexec,
             },
             "proton": protons,
+            "profile": settings.profile,
             "install_dir": install_dir,
             "installed": installed,
             "version": version,
@@ -301,6 +403,14 @@ fn check(
             .first()
             .map(|p| p.path.display().to_string())
             .unwrap_or_else(|| "no encontrado".into())
+    );
+    println!(
+        "  Perfil:        {}",
+        if fork {
+            "larp-amd (fork AMD)"
+        } else {
+            "official"
+        }
     );
     println!(
         "  Instalación:   {} · {}",

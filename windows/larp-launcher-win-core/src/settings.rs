@@ -38,6 +38,9 @@ fn default_off() -> String {
 fn default_auto() -> String {
     "auto".into()
 }
+fn default_fork_option() -> String {
+    "default".into()
+}
 fn default_sens() -> String {
     "1.0".into()
 }
@@ -45,10 +48,33 @@ fn default_exposure() -> String {
     "0.0".into()
 }
 
+fn default_profile() -> String {
+    "official".into()
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub dir: String,
+    /// `official` o `larp-amd`.
+    #[serde(default = "default_profile")]
+    pub profile: String,
+    #[serde(default)]
+    pub dir_official: String,
+    #[serde(default)]
+    pub dir_fork: String,
+    #[serde(default)]
+    pub include_fork_tests: bool,
+    #[serde(default = "default_fork_option")]
+    pub heap_first_lane: String,
+    #[serde(default = "default_fork_option")]
+    pub wave_lanes: String,
+    #[serde(default = "default_fork_option")]
+    pub fsr_fg_version: String,
+    #[serde(default)]
+    pub darner_mouse: bool,
+    #[serde(default)]
+    pub gpu_debug: bool,
     /// `auto`, `nvidia` o `amd`.
     #[serde(default = "default_auto")]
     pub channel: String,
@@ -153,6 +179,15 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             dir: String::new(),
+            profile: "official".into(),
+            dir_official: String::new(),
+            dir_fork: String::new(),
+            include_fork_tests: false,
+            heap_first_lane: "default".into(),
+            wave_lanes: "default".into(),
+            fsr_fg_version: "default".into(),
+            darner_mouse: false,
+            gpu_debug: false,
             channel: "auto".into(),
             console: String::new(),
             install_version: String::new(),
@@ -239,6 +274,10 @@ pub fn default_install_dir() -> PathBuf {
 }
 
 impl Settings {
+    pub fn is_fork(&self) -> bool {
+        self.profile == "larp-amd"
+    }
+
     pub fn channel(&self) -> Channel {
         Channel::from_id(&self.channel)
     }
@@ -262,6 +301,23 @@ impl Settings {
         }
         if !self.stream_budget.trim().is_empty() {
             options.set("stream_budget", self.stream_budget.trim());
+        }
+        if self.is_fork() {
+            options.set("heap_first_lane", &self.heap_first_lane);
+            options.set("wave_lanes", &self.wave_lanes);
+            options.set("fsr_fg_version", &self.fsr_fg_version);
+            options.set("darner_mouse", if self.darner_mouse { "on" } else { "off" });
+            options.set("gpu_debug", if self.gpu_debug { "on" } else { "off" });
+        } else {
+            for key in [
+                "heap_first_lane",
+                "wave_lanes",
+                "fsr_fg_version",
+                "darner_mouse",
+                "gpu_debug",
+            ] {
+                options.remove(key);
+            }
         }
         let _ = options.save(&path);
     }
@@ -376,12 +432,72 @@ impl Settings {
         if self.no_mods {
             set("LARP_NO_MODS", "1");
         }
+        if self.is_fork() {
+            // larp-amd lee estas claves de options.ini en su launch.ps1; el
+            // lanzador genera su propio script, así que las traduce aquí.
+            let options = OptionsIni::load(&install_dir.join("options.ini"));
+            let get = |key: &str| options.get(key).unwrap_or_default();
+            match get("heap_first_lane").as_str() {
+                "on" => set("LARP_HEAP_FIRST_LANE", "1"),
+                "off" => set("LARP_HEAP_FIRST_LANE", "0"),
+                _ => {}
+            }
+            match get("wave_lanes").as_str() {
+                "32" => set("LARP_HOST_MAX_WAVE", "32"),
+                "64" => set("LARP_HOST_MAX_WAVE", "64"),
+                _ => {}
+            }
+            match get("fsr_fg_version").as_str() {
+                "3.1" => set("LARP_FSR_FG_VERSION", "3.1"),
+                "4.0" => set("LARP_FSR_FG_VERSION", "4.0"),
+                _ => {}
+            }
+            if get("darner_mouse") == "on" {
+                set("LARP_MNK", "1");
+            }
+            if get("gpu_debug") == "on" {
+                set("LARP_D3D12_DRED", "1");
+            }
+            if get("mesh_counts") == "exact" {
+                set("LARP_MESH_COUNTS", "exact");
+            }
+            if get("audio_reverb") == "off" {
+                set("LARP_DSP_CONVOLVE", "0");
+            }
+            if get("byte_views") == "off" {
+                set("LARP_BYTE_VIEWS", "0");
+            }
+            if get("shader_replace") == "off" {
+                set("LARP_SHADER_REPLACE", "0");
+            }
+            let gain = get("audio_gain");
+            if gain != "default" && !gain.is_empty() {
+                set("LARP_DSP_GAIN", &gain);
+            }
+        }
         out
     }
 
     pub fn load() -> Self {
         let text = std::fs::read_to_string(config_path()).unwrap_or_default();
-        toml::from_str(&text).unwrap_or_default()
+        let mut settings: Self = toml::from_str(&text).unwrap_or_default();
+        settings.normalize();
+        settings
+    }
+
+    fn normalize(&mut self) {
+        if !matches!(self.profile.as_str(), "official" | "larp-amd") {
+            self.profile = "official".into();
+        }
+        if !matches!(self.heap_first_lane.as_str(), "default" | "on" | "off") {
+            self.heap_first_lane = "default".into();
+        }
+        if !matches!(self.wave_lanes.as_str(), "default" | "32" | "64") {
+            self.wave_lanes = "default".into();
+        }
+        if !matches!(self.fsr_fg_version.as_str(), "default" | "3.1" | "4.0") {
+            self.fsr_fg_version = "default".into();
+        }
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -392,5 +508,33 @@ impl Settings {
         let text = toml::to_string_pretty(self)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         std::fs::write(path, text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fork_launch_env_reads_options() {
+        let base = std::env::temp_dir().join(format!("larp-fork-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(
+            base.join("options.ini"),
+            "heap_first_lane = on\nwave_lanes = 32\nfsr_fg_version = 4.0\ndarner_mouse = on\ngpu_debug = on\nshader_replace = off\n",
+        )
+        .unwrap();
+        let mut settings = Settings::default();
+        settings.profile = "larp-amd".into();
+        let env = settings.launch_env(&base);
+        let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("LARP_HEAP_FIRST_LANE"), Some("1"));
+        assert_eq!(get("LARP_HOST_MAX_WAVE"), Some("32"));
+        assert_eq!(get("LARP_FSR_FG_VERSION"), Some("4.0"));
+        assert_eq!(get("LARP_MNK"), Some("1"));
+        assert_eq!(get("LARP_D3D12_DRED"), Some("1"));
+        assert_eq!(get("LARP_SHADER_REPLACE"), Some("0"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

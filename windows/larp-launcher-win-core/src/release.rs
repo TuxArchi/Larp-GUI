@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::detect::{self, GpuVendor};
 
 const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=100";
+const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
 const USER_AGENT: &str = concat!("LarpLauncherWin/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +99,9 @@ pub struct Release {
 
 impl Release {
     pub fn label(&self) -> String {
-        if self.channel == "amd" {
+        if self.channel == "larp-amd" {
+            format!("{} (larp-amd)", self.version)
+        } else if self.channel == "amd" {
             format!("v{} (AMD test)", self.version)
         } else {
             format!("v{}", self.version)
@@ -123,13 +126,25 @@ fn cache_path() -> std::path::PathBuf {
     crate::settings::cache_dir().join("releases.json")
 }
 
+fn cache_path_for(api: &str) -> std::path::PathBuf {
+    if api == API_AMD {
+        crate::settings::cache_dir().join("releases-larp-amd.json")
+    } else {
+        cache_path()
+    }
+}
+
 fn fetch_json() -> Result<Vec<GhRelease>> {
+    fetch_api(API)
+}
+
+fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .build();
     let response = agent
-        .get(API)
+        .get(api)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .call();
@@ -139,15 +154,15 @@ fn fetch_json() -> Result<Vec<GhRelease>> {
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
-            if let Some(parent) = cache_path().parent() {
+            if let Some(parent) = cache_path_for(api).parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = std::fs::write(cache_path(), &text);
+            let _ = std::fs::write(cache_path_for(api), &text);
             text
         }
         Err(err) => {
-            let cached = std::fs::read_to_string(cache_path()).ok();
-            let fresh = std::fs::metadata(cache_path())
+            let cached = std::fs::read_to_string(cache_path_for(api)).ok();
+            let fresh = std::fs::metadata(cache_path_for(api))
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -251,12 +266,75 @@ pub fn find(channel: Channel, version: &str, include_prerelease: bool) -> Result
         })
 }
 
+/// Releases del fork `iceboerg00/larp-amd` (paquetes Windows completos).
+pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
+    let releases = fetch_api(API_AMD)?;
+    let mut out = Vec::new();
+    for release in releases {
+        if release.prerelease && !include_prerelease {
+            continue;
+        }
+        let full = release.assets.iter().find(|a| {
+            let name = a.name.to_ascii_lowercase();
+            name.contains("larp-amd-fix") && name.ends_with(".zip")
+        });
+        let Some(full) = full else {
+            continue;
+        };
+        let version = release.tag_name.trim_start_matches('v').to_string();
+        out.push(Release {
+            tag: release.tag_name,
+            version,
+            channel: "larp-amd",
+            full: asset(full),
+            update: None,
+            notes: release.body,
+            published: release.published_at,
+        });
+    }
+    if out.is_empty() {
+        return Err(anyhow!(
+            "no encontré paquetes Windows en iceboerg00/larp-amd"
+        ));
+    }
+    Ok(out)
+}
+
+pub fn latest_larp_amd(include_prerelease: bool) -> Result<Release> {
+    list_larp_amd(include_prerelease)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("no hay releases de larp-amd"))
+}
+
+pub fn find_larp_amd(version: &str, include_prerelease: bool) -> Result<Release> {
+    let wanted = version.trim().trim_start_matches('v').to_ascii_lowercase();
+    if wanted.is_empty() {
+        return latest_larp_amd(include_prerelease);
+    }
+    list_larp_amd(include_prerelease)?
+        .into_iter()
+        .find(|release| {
+            release.version.to_ascii_lowercase() == wanted
+                || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
+        })
+        .ok_or_else(|| anyhow!("no encontré la versión {} de larp-amd", version))
+}
+
 pub fn installed_version(dir: &Path) -> Option<String> {
     detect::installed_version(dir)
 }
 
 pub fn installed_channel(dir: &Path) -> Option<&'static str> {
     detect::installed_channel(dir)
+}
+
+fn asset(a: &GhAsset) -> Asset {
+    Asset {
+        name: a.name.clone(),
+        url: a.browser_download_url.clone(),
+        size: a.size,
+    }
 }
 
 fn version_from_tag(tag: &str) -> Option<String> {

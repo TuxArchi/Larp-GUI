@@ -8,6 +8,7 @@ use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 
 const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=100";
+const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
 const USER_AGENT: &str = concat!("larp-launcher/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Deserialize)]
@@ -66,13 +67,25 @@ fn cache_path() -> std::path::PathBuf {
     crate::settings::cache_dir().join("releases.json")
 }
 
+fn cache_path_for(api: &str) -> std::path::PathBuf {
+    if api == API_AMD {
+        crate::settings::cache_dir().join("releases-larp-amd.json")
+    } else {
+        cache_path()
+    }
+}
+
 fn fetch_json(include_prerelease: bool) -> Result<Vec<GhRelease>> {
+    fetch_api(API, include_prerelease)
+}
+
+fn fetch_api(api: &str, include_prerelease: bool) -> Result<Vec<GhRelease>> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .build();
     let response = agent
-        .get(API)
+        .get(api)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .call();
@@ -82,16 +95,16 @@ fn fetch_json(include_prerelease: bool) -> Result<Vec<GhRelease>> {
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
-            if let Some(parent) = cache_path().parent() {
+            if let Some(parent) = cache_path_for(api).parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = std::fs::write(cache_path(), &text);
+            let _ = std::fs::write(cache_path_for(api), &text);
             text
         }
         Err(err) => {
             // Sin red o límite de la API: sirve la última lista durante 7 días.
-            let cached = std::fs::read_to_string(cache_path()).ok();
-            let fresh = std::fs::metadata(cache_path())
+            let cached = std::fs::read_to_string(cache_path_for(api)).ok();
+            let fresh = std::fs::metadata(cache_path_for(api))
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -178,6 +191,61 @@ pub fn find(version: &str, include_prerelease: bool) -> Result<Release> {
         .ok_or_else(|| anyhow!("no encontré la versión {version} de larp con paquete Linux"))
 }
 
+/// Releases del fork `iceboerg00/larp-amd`: paquetes Windows completos que
+/// también se usan en Linux a través de Proton, con el runner oficial encima.
+pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
+    let releases = fetch_api(API_AMD, include_prerelease)?;
+    let mut out = Vec::new();
+    for release in releases {
+        let full = release.assets.iter().find(|a| {
+            let name = a.name.to_ascii_lowercase();
+            name.contains("larp-amd-fix") && name.ends_with(".zip")
+        });
+        let Some(full) = full else {
+            continue;
+        };
+        let version = release.tag_name.trim_start_matches('v').to_string();
+        out.push(Release {
+            tag: release.tag_name,
+            version,
+            full: asset(full),
+            update: None,
+            notes: release.body,
+            published: release.published_at,
+        });
+    }
+    if out.is_empty() {
+        return Err(anyhow!("no encontré paquetes de iceboerg00/larp-amd"));
+    }
+    Ok(out)
+}
+
+pub fn latest_larp_amd(include_prerelease: bool) -> Result<Release> {
+    list_larp_amd(include_prerelease)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("no hay releases de larp-amd"))
+}
+
+pub fn find_larp_amd(version: &str, include_prerelease: bool) -> Result<Release> {
+    let wanted = version.trim().trim_start_matches('v').to_ascii_lowercase();
+    if wanted.is_empty() {
+        return latest_larp_amd(include_prerelease);
+    }
+    list_larp_amd(include_prerelease)?
+        .into_iter()
+        .find(|release| {
+            release.version.to_ascii_lowercase() == wanted
+                || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
+        })
+        .ok_or_else(|| anyhow!("no encontré la versión {version} de larp-amd"))
+}
+
+/// Paquete oficial Linux/Proton del que se toman `linux/` y el README.
+pub fn linux_runner(include_prerelease: bool) -> Result<Asset> {
+    latest(include_prerelease).map(|release| release.full)
+}
+
 fn asset(a: &GhAsset) -> Asset {
     Asset {
         name: a.name.clone(),
@@ -213,6 +281,19 @@ fn version_from_asset(name: &str) -> Option<String> {
 pub fn installed_version(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("BUILD.txt")).ok()?;
     let first = text.lines().next().unwrap_or_default();
+    // Los paquetes del fork anotan la fecha: "built 2026-12-05".
+    for token in first.split_whitespace() {
+        let v = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '-');
+        let parts: Vec<&str> = v.split('-').collect();
+        if parts.len() == 3
+            && parts[0].len() == 4
+            && parts[1].len() == 2
+            && parts[2].len() == 2
+            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
+        {
+            return Some(parts.join("."));
+        }
+    }
     for token in first.split_whitespace() {
         let v = token.trim_start_matches('v').trim_end_matches(',');
         let core: String = v
