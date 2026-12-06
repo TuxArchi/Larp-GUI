@@ -23,5 +23,22 @@ cp "$exe" "$work/LarpLauncher.exe"
 cp packaging/README-WINDOWS.txt "$work/LEEME.txt"
 chmod -R a+rX "$work"
 
-( cd "$work" && bsdtar -a -cf "$out" . )
+# ZIP estándar, sin entradas "./" ni campos Unix: el Explorador de Windows
+# es más estricto que bsdtar y puede rechazar el archivo.
+python3 - "$out" "$work" <<'PY'
+import os
+import sys
+import zipfile
+
+out, work = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    for name in ("LarpLauncher.exe", "LEEME.txt"):
+        path = os.path.join(work, name)
+        info = zipfile.ZipInfo(name)
+        info.date_time = (2026, 1, 1, 0, 0, 0)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o20
+        with open(path, "rb") as source:
+            archive.writestr(info, source.read())
+PY
 sha256sum "$out"

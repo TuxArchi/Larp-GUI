@@ -78,7 +78,7 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 
 ```text
 Linux AppImage:   f855e546d720a9a953817f49abdb2a7cb145d2381ae2713feebd83cc32713b1d
-Windows ZIP:      b5a9c21a4d620a462d53786eec8dbb4fe3e26db322a9cccaa339501349a97ebd
+Windows ZIP:      f672b467ff7a03aec8f7dc1d84188333f37633729f52ea1f3dbf0c2ab43a0e07
 ```
 
 ## Licencia y créditos
