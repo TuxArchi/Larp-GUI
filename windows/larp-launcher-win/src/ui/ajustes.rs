@@ -405,20 +405,12 @@ impl App {
 
         if self.is_fork() {
             widgets::section(ui, i18n::tr("Opciones de larp-amd"), |ui| {
-                widgets::setting_row(
+                widgets::notice(
                     ui,
-                    i18n::tr("Incluir pruebas"),
-                    &i18n::tr("también lista las versiones de prueba del fork"),
-                    |ui| {
-                        if widgets::switch(ui, &mut self.settings.include_fork_tests, "").changed()
-                        {
-                            self.update_rx = None;
-                            self.releases.clear();
-                            self.release = None;
-                            self.check_updates();
-                            changed = true;
-                        }
-                    },
+                    widgets::Kind::Info,
+                    &i18n::tr(
+                        "La lista incluye todas las versiones del fork, también las de prueba; se marcan como «prueba».",
+                    ),
                 );
                 widgets::setting_row(
                     ui,

@@ -340,16 +340,13 @@ impl App {
     pub(crate) fn selected_install_label(&self) -> String {
         if self.settings.install_version.trim().is_empty() {
             match &self.release {
-                Some(latest) => format!("{} (v{})", i18n::tr("Última"), latest.version),
+                Some(latest) => format!("{} ({})", i18n::tr("Última"), latest.label()),
                 None => i18n::tr("Última").to_string(),
             }
-        } else if self.is_fork() {
-            self.settings
-                .install_version
-                .trim_start_matches('v')
-                .to_string()
         } else {
-            format!("v{}", self.settings.install_version)
+            self.selected_install()
+                .map(|release| release.label())
+                .unwrap_or_else(|| format!("v{}", self.settings.install_version))
         }
     }
 

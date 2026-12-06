@@ -42,6 +42,7 @@ pub struct Asset {
 pub struct Release {
     pub tag: String,
     pub version: String,
+    pub prerelease: bool,
     pub full: Asset,
     pub update: Option<Asset>,
     pub notes: String,
@@ -49,6 +50,14 @@ pub struct Release {
 }
 
 impl Release {
+    pub fn label(&self) -> String {
+        if self.prerelease {
+            format!("v{} · prueba", self.version)
+        } else {
+            format!("v{}", self.version)
+        }
+    }
+
     pub fn size_label(&self) -> String {
         format_mb(self.full.size)
     }
@@ -79,7 +88,7 @@ fn fetch_json(include_prerelease: bool) -> Result<Vec<GhRelease>> {
     fetch_api(API, include_prerelease)
 }
 
-fn fetch_api(api: &str, include_prerelease: bool) -> Result<Vec<GhRelease>> {
+fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
@@ -117,11 +126,8 @@ fn fetch_api(api: &str, include_prerelease: bool) -> Result<Vec<GhRelease>> {
         }
     };
 
-    let mut releases: Vec<GhRelease> =
+    let releases: Vec<GhRelease> =
         serde_json::from_str(&text).context("respuesta inesperada de GitHub")?;
-    if !include_prerelease {
-        releases.retain(|r| !r.prerelease);
-    }
     Ok(releases)
 }
 
@@ -153,12 +159,14 @@ pub fn list(include_prerelease: bool) -> Result<Vec<Release>> {
         out.push(Release {
             tag: release.tag_name,
             version,
+            prerelease: release.prerelease,
             full: asset(full),
             update: update.map(|a| asset(&a)),
             notes: release.body,
             published: release.published_at,
         });
     }
+    out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!(
             "no encontré ningún release con paquete linux-proton-FULL.zip"
@@ -208,12 +216,15 @@ pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
         out.push(Release {
             tag: release.tag_name,
             version,
+            prerelease: release.prerelease,
             full: asset(full),
             update: None,
             notes: release.body,
             published: release.published_at,
         });
     }
+    // La API no siempre devuelve los releases en orden de publicación.
+    out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!("no encontré paquetes de iceboerg00/larp-amd"));
     }

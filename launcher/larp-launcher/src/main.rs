@@ -424,11 +424,11 @@ fn check(
         "  Última:        {}",
         latest
             .as_ref()
-            .map(|r| format!("v{} · {}", r.version, r.full.name))
+            .map(|r| format!("{} · {}", r.label(), r.full.name))
             .unwrap_or_else(|| "no se pudo consultar".into())
     );
     if let Some(list) = &releases {
-        let versions: Vec<String> = list.iter().map(|r| format!("v{}", r.version)).collect();
+        let versions: Vec<String> = list.iter().map(|r| r.label()).collect();
         println!("  Versiones:     {}", versions.join(", "));
     }
     println!(

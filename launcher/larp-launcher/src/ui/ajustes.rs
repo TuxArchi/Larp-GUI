@@ -124,11 +124,11 @@ impl App {
                         let latest_label = self
                             .release
                             .as_ref()
-                            .map(|r| format!("{} (v{})", i18n::tr("Última"), r.version))
+                            .map(|r| format!("{} ({})", i18n::tr("Última"), r.label()))
                             .unwrap_or_else(|| i18n::tr("Última").to_string());
                         let mut items: Vec<(String, String)> = vec![(String::new(), latest_label)];
                         for release in &self.releases {
-                            items.push((release.version.clone(), format!("v{}", release.version)));
+                            items.push((release.version.clone(), release.label()));
                         }
                         let mut value = self.settings.install_version.clone();
                         if combo_pairs(ui, "install-version", &mut value, &items) {
@@ -209,39 +209,11 @@ impl App {
                     }
                 },
             );
-            if self.is_fork() {
-                widgets::setting_row(
-                    ui,
-                    i18n::tr("Incluir pruebas"),
-                    "también lista las versiones de prueba del fork",
-                    |ui| {
-                        if widgets::switch(ui, &mut self.settings.include_fork_tests, "").changed()
-                        {
-                            self.update_checked = false;
-                            self.release = None;
-                            self.update_applied = false;
-                            self.check_updates();
-                            changed = true;
-                        }
-                    },
-                );
-            } else {
-                widgets::setting_row(
-                    ui,
-                    i18n::tr("Incluir betas"),
-                    "acepta releases marcados como pre-release",
-                    |ui| {
-                        if widgets::switch(ui, &mut self.settings.include_prerelease, "").changed()
-                        {
-                            self.update_checked = false;
-                            self.release = None;
-                            self.update_applied = false;
-                            self.check_updates();
-                            changed = true;
-                        }
-                    },
-                );
-            }
+            widgets::notice(
+                ui,
+                widgets::Kind::Info,
+                "La lista incluye todas las versiones publicadas, también las de prueba; se marcan como prueba.",
+            );
             widgets::setting_row(
                 ui,
                 i18n::tr("Cerrar el lanzador al jugar"),

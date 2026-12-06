@@ -1,6 +1,6 @@
-# Larp Launcher v0.2.1
+# Larp Launcher v0.2.2
 
-Tercera versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+Cuarta versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
 
 ## Alcance
 
@@ -33,6 +33,13 @@ Necesitas Proton (Steam), `umu-run` y `winetricks`, además de tu copia del tít
 3. Si SmartScreen avisa por no estar firmado: **Más información → Ejecutar de todas formas**.
 
 Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
+
+## Novedades de v0.2.2
+
+- **Todos los perfiles muestran todas las versiones publicadas**, incluidas las de prueba. Ya no hay que activar un interruptor para verlas.
+- Las versiones de prueba se marcan como **`prueba`** en el selector y en el diagnóstico.
+- Los releases se ordenan por **fecha de publicación real**, también en el perfil oficial.
+- Se eliminaron los filtros que ocultaban los builds no estables.
 
 ## Correcciones de v0.2.1
 
@@ -83,8 +90,8 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 ## Checksums
 
 ```text
-Linux AppImage:   6a003e248b95cb2cc51fa026bf3970661bfe106e71b3a2224efb35d5f0370439
-Windows ZIP:      2dc41689f5125b39b29fcf8d71ee096d64d13301613abe215d4b76dd89d3cedc
+Linux AppImage:   2aea111563e34e5adaa0c18a4513de67db20967a61d2c27cf1a1cd35010932bb
+Windows ZIP:      c001bb95a521533f52e5e9eff59d9f438526449db0f62af87c1a98962dbd6574
 ```
 
 ## Licencia y créditos

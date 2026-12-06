@@ -91,6 +91,7 @@ pub struct Release {
     pub tag: String,
     pub version: String,
     pub channel: &'static str,
+    pub prerelease: bool,
     pub full: Asset,
     pub update: Option<Asset>,
     pub notes: String,
@@ -99,13 +100,17 @@ pub struct Release {
 
 impl Release {
     pub fn label(&self) -> String {
-        if self.channel == "larp-amd" {
+        let mut label = if self.channel == "larp-amd" {
             format!("{} (larp-amd)", self.version)
         } else if self.channel == "amd" {
             format!("v{} (AMD test)", self.version)
         } else {
             format!("v{}", self.version)
+        };
+        if self.prerelease {
+            label.push_str(" · prueba");
         }
+        label
     }
 
     pub fn size_label(&self) -> String {
@@ -201,6 +206,7 @@ fn to_release(release: GhRelease, channel: &'static str) -> Option<Release> {
         tag: release.tag_name,
         version,
         channel,
+        prerelease: release.prerelease,
         full: Asset {
             name: full.name,
             url: full.browser_download_url,
@@ -217,18 +223,16 @@ fn to_release(release: GhRelease, channel: &'static str) -> Option<Release> {
 }
 
 /// Releases del canal, del más nuevo al más viejo.
-pub fn list(channel: Channel, include_prerelease: bool) -> Result<Vec<Release>> {
+pub fn list(channel: Channel, _include_prerelease: bool) -> Result<Vec<Release>> {
     let channel = channel.resolve();
     let releases = fetch_json()?;
     let mut out = Vec::new();
     for release in releases {
-        if channel == Channel::Nvidia && release.prerelease && !include_prerelease {
-            continue;
-        }
         if let Some(release) = to_release(release, channel.id()) {
             out.push(release);
         }
     }
+    out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!(
             "no encontré ningún release de Windows para el canal {}",
@@ -267,13 +271,10 @@ pub fn find(channel: Channel, version: &str, include_prerelease: bool) -> Result
 }
 
 /// Releases del fork `iceboerg00/larp-amd` (paquetes Windows completos).
-pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
+pub fn list_larp_amd(_include_prerelease: bool) -> Result<Vec<Release>> {
     let releases = fetch_api(API_AMD)?;
     let mut out = Vec::new();
     for release in releases {
-        if release.prerelease && !include_prerelease {
-            continue;
-        }
         let full = release.assets.iter().find(|a| {
             let name = a.name.to_ascii_lowercase();
             name.contains("larp-amd-fix") && name.ends_with(".zip")
@@ -286,6 +287,7 @@ pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
             tag: release.tag_name,
             version,
             channel: "larp-amd",
+            prerelease: release.prerelease,
             full: asset(full),
             update: None,
             notes: release.body,

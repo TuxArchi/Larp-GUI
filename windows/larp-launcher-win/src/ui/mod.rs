@@ -335,14 +335,11 @@ impl App {
                 None => i18n::tr("Última").to_string(),
             }
         } else {
-            if self.is_fork() {
-                self.settings
-                    .install_version
-                    .trim_start_matches('v')
-                    .to_string()
-            } else {
-                format!("v{}", self.settings.install_version.trim_start_matches('v'))
-            }
+            self.selected_install()
+                .map(|release| release.label())
+                .unwrap_or_else(|| {
+                    format!("v{}", self.settings.install_version.trim_start_matches('v'))
+                })
         }
     }
 
