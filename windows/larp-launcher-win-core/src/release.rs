@@ -292,6 +292,8 @@ pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
             published: release.published_at,
         });
     }
+    // La API no siempre devuelve los releases en orden de publicación.
+    out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!(
             "no encontré paquetes Windows en iceboerg00/larp-amd"
