@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="ocean" cx="20%" cy="12%" r="70%">
+      <stop offset="0%" stop-color="#4c5fca" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#813dbb" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#813dbb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunset" cx="86%" cy="92%" r="62%">
+      <stop offset="0%" stop-color="#ff885f" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#cc46a0" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#cc46a0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff86a0"/>
+      <stop offset="100%" stop-color="#f76685"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="#0a0610"/>
+  <rect width="512" height="512" rx="112" fill="url(#ocean)"/>
+  <rect width="512" height="512" rx="112" fill="url(#sunset)"/>
+
+  <circle cx="256" cy="256" r="148" fill="#0a0610" fill-opacity="0.35"
+          stroke="url(#coral)" stroke-width="14"/>
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#f7f0f4" stroke-opacity="0.10" stroke-width="2"/>
+
+  <path d="M226 186 L226 326 L338 256 Z" fill="url(#coral)"/>
+  <circle cx="376" cy="136" r="12" fill="#f7f0f4" fill-opacity="0.9"/>
+</svg>

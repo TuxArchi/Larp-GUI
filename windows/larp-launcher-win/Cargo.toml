@@ -1,0 +1,26 @@
+[package]
+name = "larp-launcher-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Instalador y lanzador gráfico de larp para Windows"
+
+[[bin]]
+name = "LarpLauncher"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+larp-launcher-win-core = { path = "../larp-launcher-win-core" }
+
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+rfd = "0.15"

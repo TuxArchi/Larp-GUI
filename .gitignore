@@ -1,0 +1,7 @@
+/launcher/target/
+/target/
+*.AppImage
+/AppDir/
+/.idea/
+/.vscode/
+*.log

@@ -1,0 +1,8 @@
+#!/bin/sh
+# AppRun de Larp Launcher.
+#
+# El título se lanza en su propia sesión con las variables del AppImage
+# eliminadas, así que puede seguir abierto aunque el lanzador se cierre.
+HERE="$(dirname "$(readlink -f "$0")")"
+export PATH="$HERE/usr/bin:$PATH"
+exec "$HERE/usr/bin/larp-launcher" "$@"

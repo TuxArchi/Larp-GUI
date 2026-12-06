@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Larp Launcher
+Comment=Instalador y lanzador de larp para Linux (Proton)
+Exec=larp-launcher
+Icon=larp-launcher
+Categories=Utility;
+Keywords=larp;launcher;proton;linux;
+Terminal=false
+StartupWMClass=larp-launcher

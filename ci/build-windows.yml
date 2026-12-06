@@ -1,0 +1,49 @@
+name: build-windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Tests
+        run: cargo test --manifest-path windows/Cargo.toml
+
+      - name: Build
+        run: cargo build --release --manifest-path windows/Cargo.toml
+
+      - name: Paquete
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item windows\target\release\LarpLauncher.exe dist\LarpLauncher.exe
+          Copy-Item windows\packaging\README-WINDOWS.txt dist\LEEME.txt
+          Compress-Archive -Path dist\* -DestinationPath Larp-Launcher-Windows-x86_64.zip -Force
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larp-Launcher-Windows-x86_64
+          path: Larp-Launcher-Windows-x86_64.zip
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Larp-Launcher-Windows-x86_64.zip

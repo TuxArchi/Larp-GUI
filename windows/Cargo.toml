@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["larp-launcher-win-core", "larp-launcher-win"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
