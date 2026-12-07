@@ -11,6 +11,13 @@ const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?pe
 const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
 const USER_AGENT: &str = concat!("larp-launcher/", env!("CARGO_PKG_VERSION"));
 
+static FROM_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` si la última consulta usó la lista guardada porque GitHub no respondió.
+pub fn used_cached_releases() -> bool {
+    FROM_CACHE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct GhAsset {
     name: String,
@@ -101,6 +108,7 @@ fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
 
     let text = match response {
         Ok(resp) => {
+            FROM_CACHE.store(false, std::sync::atomic::Ordering::Relaxed);
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
@@ -120,7 +128,10 @@ fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
                 .map(|d| d < Duration::from_secs(7 * 24 * 3600))
                 .unwrap_or(false);
             match cached {
-                Some(text) if fresh => text,
+                Some(text) if fresh => {
+                    FROM_CACHE.store(true, std::sync::atomic::Ordering::Relaxed);
+                    text
+                }
                 _ => return Err(anyhow!("GitHub: {err}")),
             }
         }
@@ -136,10 +147,10 @@ pub fn list(include_prerelease: bool) -> Result<Vec<Release>> {
     let releases = fetch_json(include_prerelease)?;
     let mut out = Vec::new();
     for release in releases {
+        // v1.2.0 cambió los nombres: linux-proton-* pasó a linux-*.
         let full = release.assets.iter().find(|a| {
-            a.name
-                .to_ascii_lowercase()
-                .contains("linux-proton-full.zip")
+            let name = a.name.to_ascii_lowercase();
+            name.contains("linux-proton-full.zip") || name.contains("linux-full.zip")
         });
         let Some(full) = full else {
             continue;
@@ -148,9 +159,8 @@ pub fn list(include_prerelease: bool) -> Result<Vec<Release>> {
             .assets
             .iter()
             .find(|a| {
-                a.name
-                    .to_ascii_lowercase()
-                    .contains("linux-proton-update.zip")
+                let name = a.name.to_ascii_lowercase();
+                name.contains("linux-proton-update.zip") || name.contains("linux-update.zip")
             })
             .cloned();
         let version = version_from_tag(&release.tag_name)

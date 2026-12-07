@@ -13,6 +13,13 @@ const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?pe
 const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
 const USER_AGENT: &str = concat!("LarpLauncherWin/", env!("CARGO_PKG_VERSION"));
 
+static FROM_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` si la última consulta usó la lista guardada porque GitHub no respondió.
+pub fn used_cached_releases() -> bool {
+    FROM_CACHE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     Auto,
@@ -156,6 +163,7 @@ fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
 
     let text = match response {
         Ok(resp) => {
+            FROM_CACHE.store(false, std::sync::atomic::Ordering::Relaxed);
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
@@ -174,7 +182,10 @@ fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
                 .map(|d| d < Duration::from_secs(7 * 24 * 3600))
                 .unwrap_or(false);
             match cached {
-                Some(text) if fresh => text,
+                Some(text) if fresh => {
+                    FROM_CACHE.store(true, std::sync::atomic::Ordering::Relaxed);
+                    text
+                }
                 _ => return Err(anyhow!("GitHub: {err}")),
             }
         }
@@ -193,12 +204,23 @@ fn find_asset<'a>(release: &'a GhRelease, needle: &str) -> Option<&'a GhAsset> {
 }
 
 fn to_release(release: GhRelease, channel: &'static str) -> Option<Release> {
-    let (full_needle, update_needle) = match channel {
-        "amd" => ("windows-amd-full.zip", "windows-amd-update.zip"),
-        _ => ("windows-nvidia-full.zip", "windows-nvidia-update.zip"),
+    // v1.2.0 cambió los nombres: windows-nvidia-* pasó a windows-*.
+    let full_needles: &[&str] = match channel {
+        "amd" => &["windows-amd-full.zip"],
+        _ => &["windows-nvidia-full.zip", "windows-full.zip"],
     };
-    let full = find_asset(&release, full_needle)?.clone();
-    let update = find_asset(&release, update_needle).cloned();
+    let update_needles: &[&str] = match channel {
+        "amd" => &["windows-amd-update.zip"],
+        _ => &["windows-nvidia-update.zip", "windows-update.zip"],
+    };
+    let full = full_needles
+        .iter()
+        .find_map(|needle| find_asset(&release, needle))?
+        .clone();
+    let update = update_needles
+        .iter()
+        .find_map(|needle| find_asset(&release, needle))
+        .cloned();
     let version = version_from_tag(&release.tag_name)
         .or_else(|| version_from_asset(&full.name))
         .unwrap_or_else(|| release.tag_name.trim_start_matches('v').to_string());

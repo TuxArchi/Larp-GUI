@@ -156,6 +156,13 @@ impl App {
                             );
                         }
                     }
+                    if !self.releases.is_empty() && self.update_error.is_some() {
+                        widgets::notice(
+                            ui,
+                            widgets::Kind::Warn,
+                            self.update_error.as_deref().unwrap_or_default(),
+                        );
+                    }
                     if !self.settings.install_version.trim().is_empty() {
                         widgets::notice(
                             ui,

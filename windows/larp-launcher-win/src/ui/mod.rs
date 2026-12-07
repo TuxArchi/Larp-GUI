@@ -1037,7 +1037,14 @@ impl App {
                     let _ = self.settings.save();
                 }
                 self.update_rx = None;
-                self.update_error = None;
+                self.update_error = if release::used_cached_releases() {
+                    Some(
+                        "GitHub no respondió; se muestra la lista guardada. Pulsa Actualizar lista para reintentar."
+                            .into(),
+                    )
+                } else {
+                    None
+                };
             }
             Ok(Err(err)) => {
                 self.update_rx = None;
