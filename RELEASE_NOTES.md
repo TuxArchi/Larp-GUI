@@ -1,6 +1,12 @@
-# Larp Launcher v0.2.3
+# Larp Launcher v0.2.4
 
-Quinta versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+Sexta versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+
+## Correcciones de v0.2.4
+
+- **Detección de Proton sin duplicados**: en Linux, si `~/.steam/steam` o `~/.steam/root` apuntan (symlink) al mismo Steam que `~/.local/share/Steam`, la misma versión de Proton aparecía varias veces en el selector. Ahora las rutas se resuelven y cada instalación se muestra una sola vez, con su ruta real.
+- **Orden por versión real**: la lista de Proton se ordena comparando los números de versión (`Proton 10.0` antes que `Proton 9.0`, `GE-Proton11-17` antes que `GE-Proton9-9`), no alfabéticamente. Se mantiene Experimental primero y GE después, de más nuevo a más viejo.
+- **Tests**: nuevos tests del núcleo para la deduplicación a través de symlinks y el orden natural de versiones.
 
 ## Alcance
 
@@ -96,7 +102,7 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 ## Checksums
 
 ```text
-Linux AppImage:   5b7289874dd31f1bf48685489fb83803b057fd1470fe7f4360dba6957ae9e2ff
+Linux AppImage:   40fac114d192222e4d4173a949b1714650a5e447677f84a43b42f9e0836898a2
 Windows ZIP:      e03e579d21570883a8431ee5a8684092f6c2b0cc7d18bc0e649398554bac9c5f
 ```
 

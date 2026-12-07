@@ -273,8 +273,72 @@ pub fn steam_roots() -> Vec<PathBuf> {
 }
 
 pub fn protons() -> Vec<Proton> {
+    protons_in(&steam_roots())
+}
+
+/// Partes de una etiqueta de Proton para ordenarla por versión:
+/// texto y números separados, de modo que 10 > 9 y 11-17 > 9-9.
+#[derive(Debug, PartialEq, Eq)]
+enum LabelPart {
+    Text(String),
+    Num(u64),
+}
+
+impl Ord for LabelPart {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (LabelPart::Text(a), LabelPart::Text(b)) => a.cmp(b),
+            (LabelPart::Num(a), LabelPart::Num(b)) => a.cmp(b),
+            (LabelPart::Num(_), LabelPart::Text(_)) => std::cmp::Ordering::Less,
+            (LabelPart::Text(_), LabelPart::Num(_)) => std::cmp::Ordering::Greater,
+        }
+    }
+}
+
+impl PartialOrd for LabelPart {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn label_parts(label: &str) -> Vec<LabelPart> {
+    let mut parts: Vec<LabelPart> = Vec::new();
+    let mut text = String::new();
+    let mut chars = label.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch.is_ascii_digit() {
+            if !text.is_empty() {
+                parts.push(LabelPart::Text(std::mem::take(&mut text)));
+            }
+            let mut num = String::new();
+            num.push(ch);
+            while matches!(chars.peek(), Some(c) if c.is_ascii_digit()) {
+                num.push(chars.next().unwrap());
+            }
+            parts.push(LabelPart::Num(num.parse().unwrap_or(0)));
+        } else {
+            text.extend(ch.to_lowercase());
+        }
+    }
+    if !text.is_empty() {
+        parts.push(LabelPart::Text(text));
+    }
+    parts
+}
+
+fn protons_in(roots: &[PathBuf]) -> Vec<Proton> {
     let mut found: Vec<Proton> = Vec::new();
-    for root in steam_roots() {
+    // `~/.steam/steam` y `~/.steam/root` suelen apuntar al mismo Steam que
+    // `~/.local/share/Steam`: sin resolver symlinks la misma versión se
+    // detecta varias veces con rutas distintas.
+    let mut seen_roots: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let real_root = root.canonicalize().unwrap_or_else(|_| root.clone());
+        if !seen_roots.contains(&real_root) {
+            seen_roots.push(real_root);
+        } else {
+            continue;
+        }
         for base in [
             root.join("steamapps/common"),
             root.join("compatibilitytools.d"),
@@ -291,24 +355,20 @@ pub fn protons() -> Vec<Proton> {
                 if !(label.starts_with("Proton") || label.starts_with("GE-Proton")) {
                     continue;
                 }
-                if !found.iter().any(|p| p.path == path) {
-                    found.push(Proton { label, path });
+                // Mismo directorio visto a través de symlinks: guarda solo la ruta real.
+                let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+                if !found.iter().any(|p| p.path == real) {
+                    found.push(Proton { label, path: real });
                 }
             }
         }
     }
     found.sort_by(|a, b| {
-        let key = |p: &Proton| {
-            (
-                !p.is_experimental(),
-                !p.is_ge(),
-                p.label.to_ascii_lowercase(),
-            )
-        };
-        let (ae, ag, an) = key(a);
-        let (be, bg, bn) = key(b);
-        // Experimental primero, luego GE (de más nuevo a más viejo).
-        ae.cmp(&be).then(ag.cmp(&bg)).then_with(|| bn.cmp(&an))
+        // Experimental primero, luego GE, ambos de más nuevo a más viejo.
+        (!a.is_experimental())
+            .cmp(&(!b.is_experimental()))
+            .then_with(|| (!a.is_ge()).cmp(&(!b.is_ge())))
+            .then_with(|| label_parts(&b.label).cmp(&label_parts(&a.label)))
     });
     found
 }
@@ -730,6 +790,44 @@ mod tests {
         let info = validate_game(&exe).unwrap();
         assert_eq!(info.exe, exe);
         assert_eq!(info.dir, base);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sorts_proton_labels_by_version() {
+        // Orden natural: 10 > 9 y 11-17 > 9-9 (no lexicográfico).
+        assert!(label_parts("Proton 10.0") > label_parts("Proton 9.0"));
+        assert!(label_parts("GE-Proton11-17") > label_parts("GE-Proton9-9"));
+        assert!(label_parts("GE-Proton9-20") > label_parts("GE-Proton9-9"));
+        assert!(label_parts("Proton 8.0") > label_parts("Proton 7.0"));
+    }
+
+    #[test]
+    fn detects_each_proton_once_through_symlinked_roots() {
+        let base = std::env::temp_dir().join(format!("larp-protons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // Steam real con una herramienta GE en compatibilitytools.d.
+        let real = base.join("share/Steam");
+        let tool = real.join("compatibilitytools.d/GE-Proton11-17");
+        std::fs::create_dir_all(&tool).unwrap();
+        std::fs::write(tool.join("proton"), b"#!/bin/sh\n").unwrap();
+        // `~/.steam/root` y `~/.steam/steam` apuntan al mismo Steam.
+        let steam_home = base.join("home-archi");
+        std::fs::create_dir_all(steam_home.join(".steam")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&real, steam_home.join(".steam/root")).unwrap();
+            std::os::unix::fs::symlink(&real, steam_home.join(".steam/steam")).unwrap();
+        }
+        let roots = vec![
+            real.clone(),                    // ~/.local/share/Steam
+            steam_home.join(".steam/root"),  // symlink a la misma raíz
+            steam_home.join(".steam/steam"), // symlink a la misma raíz
+        ];
+        let found = protons_in(&roots);
+        assert_eq!(found.len(), 1, "la misma versión no debe repetirse: {:?}", found);
+        assert_eq!(found[0].label, "GE-Proton11-17");
+        assert_eq!(found[0].path.canonicalize().unwrap(), tool.canonicalize().unwrap());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
