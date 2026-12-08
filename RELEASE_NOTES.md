@@ -1,14 +1,24 @@
-# Larp Launcher v0.2.5
+# Larp Launcher v0.2.6
 
-Séptima versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+Octava versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
 
-## Novedades de v0.2.5
+## Novedades de v0.2.6
 
 - **Menú de mods (Z-ROX)**: nuevo ajuste opcional para jugar con el menú de mods Z-ROX, integrado en el lanzador en Linux y Windows.
   - **Instalación desde Ajustes**: en *Ajustes → Menú de mods (Z-ROX)* puedes instalar (o reinstalar y quitar) el menú; se copia dentro de la carpeta de larp, en `modmenu/`.
   - **Tecla configurable**: eliges con qué tecla se abre el menú (`F1`…`F12` o ninguna, para abrirlo solo con RB + D-pad izquierda). La tecla se guarda en `zrox.toml`, junto al ejecutable del título.
   - **Interruptor en Inicio**: en la pantalla de Inicio puedes activar o desactivar el menú de mods con un interruptor, y ver su estado (instalado/no instalado, tecla actual).
-  - **Arranque automático**: al lanzar el título, si el menú está activado y instalado, el lanzador arranca `Z-ROX.exe` junto con el juego (en Linux con el mismo Proton y prefijo que el título); el menú espera al juego y se inyecta solo.
+  - **Arranque automático**: al lanzar el título, si el menú está activado y instalado, el lanzador arranca primero el juego, espera a que esté en marcha y luego inicia el puente del mando y `Z-ROX.exe` (en Linux con el mismo Proton y prefijo que el título; en Windows de forma nativa). El menú se inyecta solo.
+
+### Correcciones y estabilidad del menú de mods
+
+- **Linux: orden de arranque correcto.** El lanzador inicia primero el título, espera a `larp.exe` y después arranca Z-ROX. Cada `umu-run` crea un contenedor distinto: si Z-ROX arrancaba antes, su wineserver quedaba en otro *user namespace* y no podía leer la memoria del juego (`ReadProcessMemory` fallaba y Z-ROX se quedaba en «waiting for the game»). También se limpian Z-ROX y wineserver de sesiones anteriores.
+- **Mando: puente `zrox-pad.exe`.** Z-ROX espera que el host (VIctory) publique una página con los botones del mando. Larp no la crea, así que al abrir el menú el mod dejaba de ver el mando y el juego recibía los botones. El lanzador ahora instala y arranca `zrox-pad.exe`, que crea esa página y publica el estado real del mando por XInput. El menú se abre con **RB + D-pad izquierda** y se maneja con **D-pad, A, B, LB y RB**, también con `menu = "none"` (sin tecla).
+- **Windows: mismas correcciones.** El lanzador espera a `larp.exe`, arranca el puente del mando y Z-ROX, y usa la carpeta del título como directorio de trabajo para que Z-ROX encuentre el ejecutable del juego.
+- **Z-ROX encuentra el juego.** Se lanza con la carpeta del título como directorio de trabajo; si no puede leer la línea de comandos del host, busca `game_scarlett_master.exe` allí en vez de abrir un diálogo.
+- **Store del trainer.** Se crea `mods\zrox-trainer` junto al ejecutable del juego antes de inyectar; `CreateDirectoryW` no crea la carpeta padre `mods`, y sin ella fallaba `store: file error: can't create the mod's folder`. Ahora se guardan los outfits aprendidos y los ajustes.
+- **Cerrar al jugar.** Con el menú de mods activado, el lanzador permanece abierto hasta que el juego arranca y se lanzan el puente y Z-ROX; si se cerrara antes, el hilo que espera a `larp.exe` moriría con el lanzador.
+- **Nota sobre Mandy y Lucía.** El trainer aprende su outfit solo cuando las ha visto cerca (150 m, cada 5 s); si cambias antes, el modelo aparece sin ropa. No uses «Take off all clothes → cambiar → Put clothes back» para suplirlo: aplica ropa de otro modelo y puede deformar el cuerpo. Usa **Yourself** para volver al personaje original, o guarda a una persona real con **Save the person nearest me**.
 
 ## Correcciones de v0.2.4
 
@@ -30,6 +40,13 @@ Séptima versión pública de **Larp Launcher**, la interfaz gráfica para insta
 | --- | --- |
 | Linux x86_64 / Proton | `Larp-Launcher-x86_64.AppImage` |
 | Windows 10/11 x64 | `Larp-Launcher-Windows-x86_64.zip` |
+
+### SHA-256 de esta revisión
+
+| Archivo | SHA-256 |
+| --- | --- |
+| `Larp-Launcher-x86_64.AppImage` | `3a5728c849ec11716ce9f18acaf7f399eca0d67f277c4fa4ec75fc11b903139c` |
+| `Larp-Launcher-Windows-x86_64.zip` | `c5827e3105c16322c8c5414b13ca1af095f607723c6b17691142f84c00265c01` |
 
 ### Linux
 

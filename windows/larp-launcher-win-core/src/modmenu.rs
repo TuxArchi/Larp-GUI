@@ -6,22 +6,27 @@
 //! activado y instalado, se lanza `Z-ROX.exe` junto con el título: espera a
 //! que el juego arranque y lo inyecta solo.
 
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::Result;
 
+use crate::detect::CREATE_NO_WINDOW;
 use crate::Sink;
 
 /// Carpeta del menú dentro de la instalación de larp.
 pub const DIR: &str = "modmenu";
 /// Ejecutable del menú de mods.
 pub const EXE: &str = "Z-ROX.exe";
+/// Puente que publica el mando para el menú cuando el host no es VIctory.
+pub const PAD_EXE: &str = "zrox-pad.exe";
 /// Archivo de configuración que lee Z-ROX junto al título.
 pub const CONFIG_FILE: &str = "zrox.toml";
 
 const ZROX_EXE: &[u8] = include_bytes!("../assets/zrox/Z-ROX.exe");
 const ZROX_README: &[u8] = include_bytes!("../assets/zrox/README.txt");
+const ZROX_PAD: &[u8] = include_bytes!("../assets/zrox/zrox-pad.exe");
 
 /// Teclas disponibles para abrir el menú (las que entiende Z-ROX).
 pub const KEYS: &[&str] = &[
@@ -60,10 +65,28 @@ pub fn install(install_dir: &Path, sink: &dyn Sink) -> Result<()> {
         ZROX_EXE.len() as f64 / 1024.0
     ));
     sink.progress(Some(0.8));
+    std::fs::write(target.join(PAD_EXE), ZROX_PAD)?;
+    sink.log(&format!(
+        "{} ({:.1} KB)",
+        PAD_EXE,
+        ZROX_PAD.len() as f64 / 1024.0
+    ));
     std::fs::write(target.join("README.txt"), ZROX_README)?;
     sink.log("README.txt escrito");
     sink.progress(Some(1.0));
     Ok(())
+}
+
+/// Deja el puente del mando junto a Z-ROX, también en instalaciones antiguas.
+/// No reescribe el archivo si ya es idéntico: Windows no deja reemplazar un
+/// .exe que se está ejecutando.
+pub fn ensure_pad(install_dir: &Path) -> std::io::Result<()> {
+    let target = dir(install_dir).join(PAD_EXE);
+    if std::fs::read(&target).ok().as_deref() == Some(ZROX_PAD) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir(install_dir))?;
+    std::fs::write(target, ZROX_PAD)
 }
 
 /// Borra la carpeta del menú de mods.
@@ -122,10 +145,38 @@ pub fn write_menu_config(game_dir: &Path, key: &str) -> std::io::Result<()> {
     std::fs::write(path, out)
 }
 
+/// Prepara la carpeta del store del trainer junto al juego y, por si el host
+/// resuelve el módulo a `larp.exe`, también junto a éste.
+fn prepare_store(install_dir: &Path, game_dir: &Path) {
+    let _ = std::fs::create_dir_all(game_dir.join("mods").join("zrox-trainer"));
+    let _ = std::fs::create_dir_all(
+        install_dir.join("bin").join("mods").join("zrox-trainer"),
+    );
+}
+
+/// Lanza el puente del mando. Queda vivo mientras dure la partida y termina
+/// solo cuando desaparece el proceso del juego.
+pub fn spawn_pad(install_dir: &Path) -> std::io::Result<u32> {
+    ensure_pad(install_dir)?;
+    let exe = dir(install_dir).join(PAD_EXE);
+    let child = Command::new(&exe)
+        .current_dir(dir(install_dir))
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(child.id())
+}
+
 /// Lanza `Z-ROX.exe` junto con el título, sin capturar su salida. Z-ROX
 /// espera a que el juego esté en marcha y lo inyecta solo, así que puede
 /// llamarse tan pronto como arranca el título.
-pub fn spawn(install_dir: &Path) -> std::io::Result<u32> {
+///
+/// El directorio de trabajo es el del JUEGO: así su búsqueda de la copia del
+/// título (cuando no puede leer la línea de comandos del host) encuentra
+/// `game_scarlett_master.exe` en vez de abrir un diálogo de archivo.
+pub fn spawn(install_dir: &Path, game_dir: &Path) -> std::io::Result<u32> {
     let exe = exe_path(install_dir);
     if !exe.is_file() {
         return Err(std::io::Error::new(
@@ -133,8 +184,10 @@ pub fn spawn(install_dir: &Path) -> std::io::Result<u32> {
             "el menú de mods no está instalado",
         ));
     }
+    prepare_store(install_dir, game_dir);
     let child = Command::new(&exe)
-        .current_dir(dir(install_dir))
+        .current_dir(game_dir)
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -159,6 +212,7 @@ mod tests {
         install(&base, &NullSink).unwrap();
         assert!(is_installed(&base));
         assert!(exe_path(&base).is_file());
+        assert!(dir(&base).join(PAD_EXE).is_file());
         assert!(dir(&base).join("README.txt").is_file());
         uninstall(&base).unwrap();
         assert!(!is_installed(&base));

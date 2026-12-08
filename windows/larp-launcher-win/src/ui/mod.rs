@@ -885,18 +885,49 @@ impl App {
         }
     }
 
-    /// Lanza `Z-ROX.exe` junto con el título. Z-ROX espera al juego y lo
-    /// inyecta solo; se llama tan pronto como arranca el título.
+    /// Lanza el puente del mando y `Z-ROX.exe` cuando el título ya está en
+    /// marcha. El puente publica la página que Z-ROX espera del host para que
+    /// el menú siga leyendo el mando al abrirse; Z-ROX espera al juego y lo
+    /// inyecta solo.
     pub(crate) fn launch_mod_menu(&mut self) {
         if !self.settings.mod_menu || !self.mod_menu_installed() {
             return;
         }
-        if let Err(err) = modmenu::spawn(&self.install_dir) {
-            self.say(
-                i18n::tr_args("no pude lanzar el menú de mods: {}", &[&format!("{err}")]),
-                true,
-            );
-        }
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        let install_dir = self.install_dir.clone();
+        let game_dir = game.dir.clone();
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(180);
+            while Instant::now() < deadline && !detect::game_running() {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            if !detect::game_running() {
+                // El título no llegó a arrancar; no dejes procesos sueltos.
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            if let Err(err) = modmenu::ensure_pad(&install_dir) {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude instalar el puente del mando: {err}"),
+                );
+            }
+            if let Err(err) = modmenu::spawn_pad(&install_dir) {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude lanzar el puente del mando: {err}"),
+                );
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            if let Err(err) = modmenu::spawn(&install_dir, &game_dir) {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude lanzar Z-ROX: {err}"),
+                );
+            }
+        });
     }
 
     pub(crate) fn play(&mut self) {
@@ -914,6 +945,7 @@ impl App {
             return;
         }
         self.save_now();
+        let mod_menu_on = self.settings.mod_menu && self.mod_menu_installed();
         let script = match launch::write_launch_script(&self.install_dir, &game.exe, &self.settings)
         {
             Ok(script) => script,
@@ -927,11 +959,20 @@ impl App {
             match launch::spawn_detached(&script, &self.install_dir) {
                 Ok(_) => {
                     self.launch_mod_menu();
-                    self.say(
-                        "título lanzado; el lanzador se cerrará y la partida seguirá",
-                        false,
-                    );
-                    self.close_at = Some(Instant::now() + Duration::from_millis(1500));
+                    if mod_menu_on {
+                        // El hilo que espera a `larp.exe` para arrancar el
+                        // puente y Z-ROX moriría si el lanzador se cierra.
+                        self.say(
+                            "título lanzado; el lanzador sigue abierto hasta que arranque el menú de mods",
+                            false,
+                        );
+                    } else {
+                        self.say(
+                            "título lanzado; el lanzador se cerrará y la partida seguirá",
+                            false,
+                        );
+                        self.close_at = Some(Instant::now() + Duration::from_millis(1500));
+                    }
                 }
                 Err(err) => self.say(format!("no pude lanzar el título: {err}"), true),
             }

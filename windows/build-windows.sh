@@ -37,7 +37,9 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive
         info = zipfile.ZipInfo(name)
         info.date_time = (2026, 1, 1, 0, 0, 0)
         info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o20
+        # FILE_ATTRIBUTE_ARCHIVE (0x20) y permisos Unix legibles si se
+        # extrae fuera de Windows; 0o20 octal era el atributo de directorio.
+        info.external_attr = (0o100644 << 16) | 0x20
         with open(path, "rb") as source:
             archive.writestr(info, source.read())
 PY

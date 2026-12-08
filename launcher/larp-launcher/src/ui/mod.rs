@@ -1216,8 +1216,15 @@ impl App {
         }
     }
 
-    /// Lanza `Z-ROX.exe` con el mismo Proton y prefijo que el título.
-    /// Z-ROX espera al juego y lo inyecta solo; se llama al lanzar el título.
+    /// Lanza `Z-ROX.exe` cuando el título ya está en marcha.
+    ///
+    /// No se puede lanzar antes: el wineserver lee la memoria de los procesos
+    /// con `process_vm_readv`, así que sólo puede leer procesos de su propio
+    /// *user namespace*. Si Z-ROX arranca primero, su contenedor de
+    /// pressure-vessel crea el wineserver y éste no puede leer el juego
+    /// (EPERM); la inyección nunca encuentra la imagen. Lanzando el título
+    /// delante, el wineserver nace en el contenedor del juego y Z-ROX lo
+    /// reutiliza desde su propio contenedor.
     pub(crate) fn launch_mod_menu(&mut self) {
         if !self.settings.mod_menu || !self.mod_menu_installed() {
             return;
@@ -1230,14 +1237,44 @@ impl App {
         } else {
             self.proton_auto.as_ref().map(|p| p.path.clone())
         };
-        if let Err(err) =
-            modmenu::spawn_wine(&self.install_dir, &game.dir, &self.dirs.prefix, proton.as_deref())
-        {
-            self.say(
-                i18n::tr_args("no pude lanzar el menú de mods: {}", &[&format!("{err}")]),
-                true,
-            );
-        }
+        let install_dir = self.install_dir.clone();
+        let prefix = self.dirs.prefix.clone();
+        let game_dir = game.dir.clone();
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(180);
+            while Instant::now() < deadline && !runner::title_started() {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            if !runner::title_started() {
+                // El título no llegó a arrancar; no crees un wineserver suelto.
+                return;
+            }
+            if let Err(err) = modmenu::ensure_pad(&install_dir) {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude instalar el puente del mando: {err}"),
+                );
+            }
+            // El puente tiene que existir antes de que Z-ROX busque la página;
+            // queda vivo toda la partida y termina con el proceso del juego.
+            if let Err(err) = modmenu::spawn_pad(&install_dir, &prefix, proton.as_deref()) {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude lanzar el puente del mando: {err}"),
+                );
+            }
+            // Deja que Wine termine de arrancar (y que el puente publique la
+            // página) antes de inyectar.
+            std::thread::sleep(Duration::from_secs(2));
+            if let Err(err) =
+                modmenu::spawn_wine(&install_dir, &game_dir, &prefix, proton.as_deref())
+            {
+                crate::job::append_log(
+                    "Menú de mods",
+                    &format!("no pude lanzar Z-ROX: {err}"),
+                );
+            }
+        });
     }
 
     pub(crate) fn play(&mut self) {
@@ -1269,22 +1306,48 @@ impl App {
         }
         self.save_now();
 
+        // Una sesión anterior puede haber dejado Z-ROX y su wineserver vivos.
+        // Ese wineserver pertenece a otro contenedor (otro user namespace) y
+        // no podría leer el juego nuevo, así que la inyección fallaría.
+        let mod_menu_on = self.settings.mod_menu && self.mod_menu_installed();
+        if mod_menu_on {
+            runner::stop_stale_wine(&self.dirs.prefix);
+        }
+
         let args = vec![
             "linux/run.sh".to_string(),
             game.exe.to_string_lossy().to_string(),
             "--console".to_string(),
             self.console.clone(),
         ];
+        // Proton's `waitforexitandrun` (umu's default) runs `wineserver -w`
+        // before starting the title. In this prefix an older server can make
+        // the launch wait; `run` starts the title directly. The mod menu is
+        // started afterwards, once the title's wineserver is up.
+        let envs: &[(&str, &str)] = if mod_menu_on {
+            &[("PROTON_VERB", "run")]
+        } else {
+            &[]
+        };
         let title = i18n::tr("Jugando");
         if self.settings.close_on_play {
-            match crate::job::spawn_detached(&self.install_dir, "bash", &args, &[]) {
+            match crate::job::spawn_detached(&self.install_dir, "bash", &args, envs) {
                 Ok(_) => {
                     self.launch_mod_menu();
-                    self.say(
-                        "título lanzado; el lanzador se cerrará y la partida seguirá",
-                        false,
-                    );
-                    self.close_at = Some(Instant::now() + Duration::from_millis(1500));
+                    if mod_menu_on {
+                        // El hilo que espera a `larp.exe` para arrancar el
+                        // puente y Z-ROX moriría si el lanzador se cierra.
+                        self.say(
+                            "título lanzado; el lanzador sigue abierto hasta que arranque el menú de mods",
+                            false,
+                        );
+                    } else {
+                        self.say(
+                            "título lanzado; el lanzador se cerrará y la partida seguirá",
+                            false,
+                        );
+                        self.close_at = Some(Instant::now() + Duration::from_millis(1500));
+                    }
                 }
                 Err(err) => self.say(
                     i18n::tr_args("no pude lanzar el título: {}", &[&format!("{err}")]),
@@ -1292,7 +1355,7 @@ impl App {
                 ),
             }
         } else {
-            match Job::spawn(&self.install_dir, "bash", &args, &[], title) {
+            match Job::spawn(&self.install_dir, "bash", &args, envs, title) {
                 Ok(job) => {
                     self.start_job(job, JobKind::Play);
                     self.launch_mod_menu();
