@@ -2,3 +2,4 @@
 *.exe
 *.zip
 *.log
+!assets/zrox/Z-ROX.exe
