@@ -2,4 +2,4 @@
 *.exe
 *.zip
 *.log
-!assets/zrox/Z-ROX.exe
+!larp-launcher-win-core/assets/zrox/Z-ROX.exe
