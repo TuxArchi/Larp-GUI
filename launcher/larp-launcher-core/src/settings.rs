@@ -64,6 +64,12 @@ pub struct Settings {
     /// Guardado para no repetir el aviso de "instalación preparada".
     #[serde(default)]
     pub seen_version: String,
+    /// Menú de mods (Z-ROX) activado al jugar.
+    #[serde(default)]
+    pub mod_menu: bool,
+    /// Tecla que abre el menú de mods (`F1`…`F12` o `none`).
+    #[serde(default = "default_mod_menu_key")]
+    pub mod_menu_key: String,
 }
 
 fn yes() -> bool {
@@ -83,6 +89,9 @@ fn default_profile() -> String {
 }
 fn default_fork_option() -> String {
     "default".into()
+}
+fn default_mod_menu_key() -> String {
+    crate::modmenu::DEFAULT_KEY.into()
 }
 
 impl Default for Settings {
@@ -113,6 +122,8 @@ impl Default for Settings {
             win_x: 0.0,
             win_y: 0.0,
             seen_version: String::new(),
+            mod_menu: false,
+            mod_menu_key: default_mod_menu_key(),
         }
     }
 }
@@ -153,6 +164,16 @@ impl Settings {
         if !matches!(self.profile.as_str(), "official" | "larp-amd") {
             self.profile = "official".into();
         }
+        let key = self.mod_menu_key.trim();
+        let valid = key.eq_ignore_ascii_case("none")
+            || crate::modmenu::KEYS
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(key));
+        self.mod_menu_key = if valid {
+            key.to_string()
+        } else {
+            default_mod_menu_key()
+        };
         if !matches!(self.heap_first_lane.as_str(), "default" | "on" | "off") {
             self.heap_first_lane = "default".into();
         }

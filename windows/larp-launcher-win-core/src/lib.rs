@@ -4,6 +4,7 @@ pub mod detect;
 pub mod i18n;
 pub mod install;
 pub mod launch;
+pub mod modmenu;
 pub mod options;
 pub mod release;
 pub mod settings;

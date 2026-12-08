@@ -1608,7 +1608,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "larp-launcher"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -1622,7 +1622,7 @@ dependencies = [
 
 [[package]]
 name = "larp-launcher-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "serde",

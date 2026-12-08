@@ -15,7 +15,7 @@ use larp_launcher_core::detect::{self, GameInfo, Gpu, Proton, Tools};
 use larp_launcher_core::envfile::EnvFile;
 use larp_launcher_core::i18n;
 use larp_launcher_core::install::{self, SetupStatus};
-use larp_launcher_core::options::OptionsIni;
+use larp_launcher_core::{modmenu, options::OptionsIni};
 use larp_launcher_core::release::{self, Release};
 use larp_launcher_core::settings::Settings;
 use larp_launcher_core::{detect::LarpDirs, runner, Sink};
@@ -87,6 +87,15 @@ pub struct Toast {
     pub text: String,
     pub error: bool,
     pub at: Instant,
+}
+
+/// Sink mínimo para operaciones cortas: registra en el log del lanzador.
+struct LogSink;
+
+impl Sink for LogSink {
+    fn log(&self, line: &str) {
+        crate::job::append_log("Menú de mods", line);
+    }
 }
 
 pub struct App {
@@ -1138,6 +1147,99 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------ menú de mods
+
+    /// `true` si el menú de mods (Z-ROX) está instalado.
+    pub(crate) fn mod_menu_installed(&self) -> bool {
+        modmenu::is_installed(&self.install_dir)
+    }
+
+    /// Carpeta donde vive el menú de mods.
+    pub(crate) fn mod_menu_dir(&self) -> PathBuf {
+        modmenu::dir(&self.install_dir)
+    }
+
+    /// Instala o actualiza el menú de mods y guarda la tecla junto al título.
+    pub(crate) fn install_mod_menu(&mut self) {
+        match modmenu::install(&self.install_dir, &LogSink) {
+            Ok(()) => {
+                self.say(i18n::tr("menú de mods instalado"), false);
+                self.write_mod_menu_key();
+            }
+            Err(err) => self.say(
+                i18n::tr_args("no pude instalar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            ),
+        }
+    }
+
+    /// Borra el menú de mods de la instalación.
+    pub(crate) fn uninstall_mod_menu(&mut self) {
+        match modmenu::uninstall(&self.install_dir) {
+            Ok(()) => self.say(i18n::tr("menú de mods eliminado"), false),
+            Err(err) => self.say(
+                i18n::tr_args("no pude eliminar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            ),
+        }
+    }
+
+    /// Abre la carpeta del menú de mods.
+    pub(crate) fn open_mod_menu_dir(&mut self) {
+        let dir = self.mod_menu_dir();
+        if let Err(err) = runner::open_path(&dir) {
+            self.say(
+                format!("no pude abrir {}: {err}", dir.display()),
+                true,
+            );
+        }
+    }
+
+    /// Guarda la tecla del menú en `zrox.toml`, junto al ejecutable del título.
+    pub(crate) fn write_mod_menu_key(&mut self) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        let key = if self.settings.mod_menu_key.trim().is_empty() {
+            modmenu::DEFAULT_KEY
+        } else {
+            self.settings.mod_menu_key.trim()
+        };
+        if let Err(err) = modmenu::write_menu_config(&game.dir, key) {
+            self.say(
+                i18n::tr_args(
+                    "no pude escribir {} junto al título: {}",
+                    &[&modmenu::CONFIG_FILE.to_string(), &format!("{err}")],
+                ),
+                true,
+            );
+        }
+    }
+
+    /// Lanza `Z-ROX.exe` con el mismo Proton y prefijo que el título.
+    /// Z-ROX espera al juego y lo inyecta solo; se llama al lanzar el título.
+    pub(crate) fn launch_mod_menu(&mut self) {
+        if !self.settings.mod_menu || !self.mod_menu_installed() {
+            return;
+        }
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        let proton = if !self.cfg.proton.trim().is_empty() {
+            Some(PathBuf::from(self.cfg.proton.trim()))
+        } else {
+            self.proton_auto.as_ref().map(|p| p.path.clone())
+        };
+        if let Err(err) =
+            modmenu::spawn_wine(&self.install_dir, &game.dir, &self.dirs.prefix, proton.as_deref())
+        {
+            self.say(
+                i18n::tr_args("no pude lanzar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            );
+        }
+    }
+
     pub(crate) fn play(&mut self) {
         let Some(game) = self.game.clone() else {
             self.say("elige primero el ejecutable del título", true);
@@ -1177,6 +1279,7 @@ impl App {
         if self.settings.close_on_play {
             match crate::job::spawn_detached(&self.install_dir, "bash", &args, &[]) {
                 Ok(_) => {
+                    self.launch_mod_menu();
                     self.say(
                         "título lanzado; el lanzador se cerrará y la partida seguirá",
                         false,
@@ -1192,6 +1295,7 @@ impl App {
             match Job::spawn(&self.install_dir, "bash", &args, &[], title) {
                 Ok(job) => {
                     self.start_job(job, JobKind::Play);
+                    self.launch_mod_menu();
                     self.say(
                         "título lanzado; la ventana tarda un poco en abrirse. F10 abre los ajustes.",
                         false,

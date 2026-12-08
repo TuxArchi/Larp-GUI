@@ -4,6 +4,7 @@ use eframe::egui::{self, RichText};
 
 use larp_launcher_win_core::detect::GpuVendor;
 use larp_launcher_win_core::i18n;
+use larp_launcher_win_core::modmenu;
 
 use crate::{theme, widgets};
 
@@ -798,6 +799,95 @@ impl App {
                     }
                 },
             );
+        });
+
+        widgets::section(ui, i18n::tr("Menú de mods (Z-ROX)"), |ui| {
+            widgets::setting_row(
+                ui,
+                i18n::tr("Menú de mods"),
+                i18n::tr("Al jugar se lanza Z-ROX.exe junto con el título"),
+                |ui| {
+                    if widgets::switch(ui, &mut self.settings.mod_menu, i18n::tr("activado"))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                },
+            );
+
+            let installed = self.mod_menu_installed();
+            widgets::setting_row(
+                ui,
+                i18n::tr("Instalación"),
+                &i18n::tr("Se copia dentro de la carpeta de larp, en modmenu/"),
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let status = if installed {
+                            i18n::tr("instalado")
+                        } else {
+                            i18n::tr("no instalado")
+                        };
+                        ui.label(
+                            RichText::new(format!("{} · {}", status, i18n::tr("Z-ROX")))
+                                .size(theme::NOTE)
+                                .color(if installed {
+                                    theme::DIM
+                                } else {
+                                    theme::FAINT
+                                }),
+                        );
+                        if widgets::secondary(ui, if installed {
+                            i18n::tr("Reinstalar")
+                        } else {
+                            i18n::tr("Instalar")
+                        })
+                        .clicked()
+                        {
+                            self.install_mod_menu();
+                        }
+                        if installed && widgets::secondary(ui, i18n::tr("Abrir carpeta")).clicked()
+                        {
+                            self.open_mod_menu_dir();
+                        }
+                        if installed && widgets::secondary(ui, i18n::tr("Quitar")).clicked() {
+                            self.uninstall_mod_menu();
+                        }
+                    });
+                },
+            );
+
+            widgets::setting_row(
+                ui,
+                i18n::tr("Tecla del menú"),
+                i18n::tr("Se guarda en zrox.toml, junto al título"),
+                |ui| {
+                    let mut items: Vec<(&str, &str)> =
+                        modmenu::KEYS.iter().map(|k| (*k, *k)).collect();
+                    items.push(("none", i18n::tr("Ninguna (solo mando)")));
+                    let mut value = self.settings.mod_menu_key.clone();
+                    if combo_values(ui, "mod-menu-key", &mut value, &items) {
+                        self.settings.mod_menu_key = value;
+                        self.write_mod_menu_key();
+                        changed = true;
+                    }
+                },
+            );
+
+            if self.settings.mod_menu && !installed {
+                ui.add_space(4.0);
+                widgets::notice(
+                    ui,
+                    widgets::Kind::Warn,
+                    i18n::tr("Instala el menú de mods para poder usarlo al jugar."),
+                );
+            } else if self.settings.mod_menu && installed {
+                ui.add_space(4.0);
+                widgets::notice(
+                    ui,
+                    widgets::Kind::Info,
+                    i18n::tr("Al jugar se abre con la tecla elegida o con RB + D-pad izquierda."),
+                );
+            }
         });
 
         widgets::section(ui, i18n::tr("Rendimiento"), |ui| {

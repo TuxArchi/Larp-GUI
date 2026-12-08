@@ -1,6 +1,14 @@
-# Larp Launcher v0.2.4
+# Larp Launcher v0.2.5
 
-Sexta versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+Séptima versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+
+## Novedades de v0.2.5
+
+- **Menú de mods (Z-ROX)**: nuevo ajuste opcional para jugar con el menú de mods Z-ROX, integrado en el lanzador en Linux y Windows.
+  - **Instalación desde Ajustes**: en *Ajustes → Menú de mods (Z-ROX)* puedes instalar (o reinstalar y quitar) el menú; se copia dentro de la carpeta de larp, en `modmenu/`.
+  - **Tecla configurable**: eliges con qué tecla se abre el menú (`F1`…`F12` o ninguna, para abrirlo solo con RB + D-pad izquierda). La tecla se guarda en `zrox.toml`, junto al ejecutable del título.
+  - **Interruptor en Inicio**: en la pantalla de Inicio puedes activar o desactivar el menú de mods con un interruptor, y ver su estado (instalado/no instalado, tecla actual).
+  - **Arranque automático**: al lanzar el título, si el menú está activado y instalado, el lanzador arranca `Z-ROX.exe` junto con el juego (en Linux con el mismo Proton y prefijo que el título); el menú espera al juego y se inyecta solo.
 
 ## Correcciones de v0.2.4
 

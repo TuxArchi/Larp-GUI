@@ -5,6 +5,7 @@ pub mod detect;
 pub mod envfile;
 pub mod i18n;
 pub mod install;
+pub mod modmenu;
 pub mod options;
 pub mod release;
 pub mod runner;

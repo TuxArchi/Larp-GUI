@@ -14,6 +14,7 @@ use larp_launcher_win_core::detect::{self, GameInfo, Gpu};
 use larp_launcher_win_core::i18n;
 use larp_launcher_win_core::install;
 use larp_launcher_win_core::launch;
+use larp_launcher_win_core::modmenu;
 use larp_launcher_win_core::release::{self, Channel, Release};
 use larp_launcher_win_core::settings::Settings;
 use larp_launcher_win_core::Sink;
@@ -83,6 +84,15 @@ pub struct Toast {
     pub text: String,
     pub error: bool,
     pub at: Instant,
+}
+
+/// Sink mínimo para operaciones cortas: registra en el log del lanzador.
+struct LogSink;
+
+impl Sink for LogSink {
+    fn log(&self, line: &str) {
+        crate::job::append_log("Menú de mods", line);
+    }
 }
 
 pub struct App {
@@ -809,6 +819,86 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------ menú de mods
+
+    /// `true` si el menú de mods (Z-ROX) está instalado.
+    pub(crate) fn mod_menu_installed(&self) -> bool {
+        modmenu::is_installed(&self.install_dir)
+    }
+
+    /// Carpeta donde vive el menú de mods.
+    pub(crate) fn mod_menu_dir(&self) -> PathBuf {
+        modmenu::dir(&self.install_dir)
+    }
+
+    /// Instala o actualiza el menú de mods y guarda la tecla junto al título.
+    pub(crate) fn install_mod_menu(&mut self) {
+        match modmenu::install(&self.install_dir, &LogSink) {
+            Ok(()) => {
+                self.say(i18n::tr("menú de mods instalado"), false);
+                self.write_mod_menu_key();
+            }
+            Err(err) => self.say(
+                i18n::tr_args("no pude instalar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            ),
+        }
+    }
+
+    /// Borra el menú de mods de la instalación.
+    pub(crate) fn uninstall_mod_menu(&mut self) {
+        match modmenu::uninstall(&self.install_dir) {
+            Ok(()) => self.say(i18n::tr("menú de mods eliminado"), false),
+            Err(err) => self.say(
+                i18n::tr_args("no pude eliminar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            ),
+        }
+    }
+
+    /// Abre la carpeta del menú de mods.
+    pub(crate) fn open_mod_menu_dir(&mut self) {
+        let dir = self.mod_menu_dir();
+        if let Err(err) = detect::open_path(&dir) {
+            self.say(format!("no pude abrir {}: {err}", dir.display()), true);
+        }
+    }
+
+    /// Guarda la tecla del menú en `zrox.toml`, junto al ejecutable del título.
+    pub(crate) fn write_mod_menu_key(&mut self) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        let key = if self.settings.mod_menu_key.trim().is_empty() {
+            modmenu::DEFAULT_KEY
+        } else {
+            self.settings.mod_menu_key.trim()
+        };
+        if let Err(err) = modmenu::write_menu_config(&game.dir, key) {
+            self.say(
+                i18n::tr_args(
+                    "no pude escribir {} junto al título: {}",
+                    &[&modmenu::CONFIG_FILE.to_string(), &format!("{err}")],
+                ),
+                true,
+            );
+        }
+    }
+
+    /// Lanza `Z-ROX.exe` junto con el título. Z-ROX espera al juego y lo
+    /// inyecta solo; se llama tan pronto como arranca el título.
+    pub(crate) fn launch_mod_menu(&mut self) {
+        if !self.settings.mod_menu || !self.mod_menu_installed() {
+            return;
+        }
+        if let Err(err) = modmenu::spawn(&self.install_dir) {
+            self.say(
+                i18n::tr_args("no pude lanzar el menú de mods: {}", &[&format!("{err}")]),
+                true,
+            );
+        }
+    }
+
     pub(crate) fn play(&mut self) {
         let Some(game) = self.game.clone() else {
             self.say("elige primero la ejecutable del título", true);
@@ -836,6 +926,7 @@ impl App {
         if self.settings.close_on_play {
             match launch::spawn_detached(&script, &self.install_dir) {
                 Ok(_) => {
+                    self.launch_mod_menu();
                     self.say(
                         "título lanzado; el lanzador se cerrará y la partida seguirá",
                         false,
@@ -855,6 +946,7 @@ impl App {
             ) {
                 Ok(job) => {
                     self.start_job(job, JobKind::Play);
+                    self.launch_mod_menu();
                     self.say(
                         "título lanzado; la ventana tarda un poco. F10 abre los ajustes.",
                         false,

@@ -126,7 +126,7 @@ impl App {
         }
     }
 
-    fn hero_card(&self, ui: &mut egui::Ui, act: &mut Option<Act>) {
+    fn hero_card(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>) {
         let mood = self.mood();
         let (title, sub) = self.hero_text();
         widgets::glass_with(ui, theme::GLASS, theme::STROKE, 32, |ui| {
@@ -210,6 +210,60 @@ impl App {
                     });
                 }
             });
+            ui.add_space(16.0);
+            widgets::hairline(ui);
+            ui.add_space(10.0);
+            self.mod_menu_row(ui, act);
+        });
+    }
+
+    /// Fila del menú de mods: activar/desactivar y estado de la instalación.
+    fn mod_menu_row(&mut self, ui: &mut egui::Ui, act: &mut Option<Act>) {
+        let installed = self.mod_menu_installed();
+        ui.horizontal(|ui| {
+            if widgets::switch(
+                ui,
+                &mut self.settings.mod_menu,
+                i18n::tr("Menú de mods (Z-ROX)"),
+            )
+            .changed()
+            {
+                self.schedule_save();
+            }
+            ui.add_space(8.0);
+            let (text, color) = if !installed {
+                (
+                    i18n::tr("no instalado — instálalo en Ajustes").to_string(),
+                    theme::FAINT,
+                )
+            } else if self.settings.mod_menu {
+                let key = self.settings.mod_menu_key.trim().to_string();
+                if key.is_empty() || key.eq_ignore_ascii_case("none") {
+                    (
+                        i18n::tr("activado — se abre con RB + D-pad izquierda").to_string(),
+                        theme::DIM,
+                    )
+                } else {
+                    (
+                        i18n::tr_args(
+                            "activado — se abre con {} o RB + D-pad izquierda",
+                            &[&key],
+                        ),
+                        theme::DIM,
+                    )
+                }
+            } else {
+                (i18n::tr("desactivado").to_string(), theme::FAINT)
+            };
+            ui.label(RichText::new(text).size(theme::NOTE).color(color));
+            if !installed {
+                ui.add_space(6.0);
+                if widgets::text_link(ui, i18n::tr("Instalar…")).clicked() {
+                    *act = Some(Act::Go(Screen::Ajustes));
+                }
+            } else if widgets::text_link(ui, i18n::tr("Ajustes")).clicked() {
+                *act = Some(Act::Go(Screen::Ajustes));
+            }
         });
     }
 

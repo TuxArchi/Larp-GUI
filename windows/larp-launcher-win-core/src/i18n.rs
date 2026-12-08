@@ -540,4 +540,63 @@ const EN: &[(&str, &str)] = &[
     ("Perfil de rendimiento", "Performance profile"),
     ("Mando (A/B/X/Y)", "Gamepad (A/B/X/Y)"),
     ("Mando (símbolos)", "Gamepad (symbols)"),
+    // Menú de mods (Z-ROX)
+    ("Menú de mods (Z-ROX)", "Mod menu (Z-ROX)"),
+    ("Menú de mods", "Mod menu"),
+    (
+        "Al jugar se lanza Z-ROX.exe junto con el título",
+        "While playing, Z-ROX.exe is launched together with the title",
+    ),
+    (
+        "Se copia dentro de la carpeta de larp, en modmenu/",
+        "Copied inside the larp folder, under modmenu/",
+    ),
+    ("instalado", "installed"),
+    ("no instalado", "not installed"),
+    ("Quitar", "Remove"),
+    ("Tecla del menú", "Menu key"),
+    (
+        "Se guarda en zrox.toml, junto al título",
+        "Saved in zrox.toml, next to the title",
+    ),
+    ("Ninguna (solo mando)", "None (gamepad only)"),
+    (
+        "Instala el menú de mods para poder usarlo al jugar.",
+        "Install the mod menu to use it while playing.",
+    ),
+    (
+        "Al jugar se abre con la tecla elegida o con RB + D-pad izquierda.",
+        "While playing it opens with the chosen key or RB + D-pad left.",
+    ),
+    ("menú de mods instalado", "mod menu installed"),
+    (
+        "no pude instalar el menú de mods: {}",
+        "could not install the mod menu: {}",
+    ),
+    ("menú de mods eliminado", "mod menu removed"),
+    (
+        "no pude eliminar el menú de mods: {}",
+        "could not remove the mod menu: {}",
+    ),
+    (
+        "no pude escribir {} junto al título: {}",
+        "could not write {} next to the title: {}",
+    ),
+    (
+        "no pude lanzar el menú de mods: {}",
+        "could not launch the mod menu: {}",
+    ),
+    (
+        "no instalado — instálalo en Ajustes",
+        "not installed — install it in Settings",
+    ),
+    (
+        "activado — se abre con RB + D-pad izquierda",
+        "on — opens with RB + D-pad left",
+    ),
+    (
+        "activado — se abre con {} o RB + D-pad izquierda",
+        "on — opens with {} or RB + D-pad left",
+    ),
+    ("Instalar…", "Install…"),
 ];

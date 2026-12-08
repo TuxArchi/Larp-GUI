@@ -47,6 +47,9 @@ fn default_sens() -> String {
 fn default_exposure() -> String {
     "0.0".into()
 }
+fn default_mod_menu_key() -> String {
+    crate::modmenu::DEFAULT_KEY.into()
+}
 
 fn default_profile() -> String {
     "official".into()
@@ -173,6 +176,12 @@ pub struct Settings {
     pub nv_heap: String,
     #[serde(default)]
     pub seen_version: String,
+    /// Menú de mods (Z-ROX) activado al jugar.
+    #[serde(default)]
+    pub mod_menu: bool,
+    /// Tecla que abre el menú de mods (`F1`…`F12` o `none`).
+    #[serde(default = "default_mod_menu_key")]
+    pub mod_menu_key: String,
 }
 
 impl Default for Settings {
@@ -235,6 +244,8 @@ impl Default for Settings {
             no_mods: false,
             nv_heap: String::new(),
             seen_version: String::new(),
+            mod_menu: false,
+            mod_menu_key: default_mod_menu_key(),
         }
     }
 }
@@ -498,6 +509,16 @@ impl Settings {
         if !matches!(self.fsr_fg_version.as_str(), "default" | "3.1" | "4.0") {
             self.fsr_fg_version = "default".into();
         }
+        let key = self.mod_menu_key.trim();
+        let valid = key.eq_ignore_ascii_case("none")
+            || crate::modmenu::KEYS
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(key));
+        self.mod_menu_key = if valid {
+            key.to_string()
+        } else {
+            default_mod_menu_key()
+        };
     }
 
     pub fn save(&self) -> std::io::Result<()> {
