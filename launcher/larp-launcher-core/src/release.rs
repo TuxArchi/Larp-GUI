@@ -7,8 +7,10 @@ use std::time::{Duration, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 
-const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=100";
-const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
+// Fuente oficial actual: larp-more-better (el repositorio antiguo
+// gamingwithhomie/larp fue retirado por DMCA).
+const API: &str =
+    "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=100";
 const USER_AGENT: &str = concat!("larp-launcher/", env!("CARGO_PKG_VERSION"));
 
 static FROM_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -80,28 +82,22 @@ fn format_mb(bytes: u64) -> String {
 }
 
 fn cache_path() -> std::path::PathBuf {
-    crate::settings::cache_dir().join("releases.json")
-}
-
-fn cache_path_for(api: &str) -> std::path::PathBuf {
-    if api == API_AMD {
-        crate::settings::cache_dir().join("releases-larp-amd.json")
-    } else {
-        cache_path()
-    }
+    // Nombre nuevo: la caché anterior (`releases.json`) guarda la lista del
+    // repositorio antiguo (gamingwithhomie/larp) y no sirve.
+    crate::settings::cache_dir().join("releases-lmb.json")
 }
 
 fn fetch_json(include_prerelease: bool) -> Result<Vec<GhRelease>> {
-    fetch_api(API, include_prerelease)
+    fetch_api(include_prerelease)
 }
 
-fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
+fn fetch_api(_include_prerelease: bool) -> Result<Vec<GhRelease>> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .build();
     let response = agent
-        .get(api)
+        .get(API)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .call();
@@ -112,16 +108,16 @@ fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
-            if let Some(parent) = cache_path_for(api).parent() {
+            if let Some(parent) = cache_path().parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = std::fs::write(cache_path_for(api), &text);
+            let _ = std::fs::write(cache_path(), &text);
             text
         }
         Err(err) => {
             // Sin red o límite de la API: sirve la última lista durante 7 días.
-            let cached = std::fs::read_to_string(cache_path_for(api)).ok();
-            let fresh = std::fs::metadata(cache_path_for(api))
+            let cached = std::fs::read_to_string(cache_path()).ok();
+            let fresh = std::fs::metadata(cache_path())
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -142,26 +138,37 @@ fn fetch_api(api: &str, _include_prerelease: bool) -> Result<Vec<GhRelease>> {
     Ok(releases)
 }
 
-/// Todos los releases que traen paquete Linux/Proton, del más nuevo al más viejo.
+/// Paquete completo del repositorio oficial: `LarpMoreBetter-0.8.1.zip` o, en
+/// las versiones antiguas, `larp-more-better-v0.6.3-universal.zip`. Excluye
+/// los drop-in de actualización, los ZIP de código fuente y los sumarios.
+fn is_full_asset(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".zip")
+        && (name.contains("larpmorebetter") || name.contains("larp-more-better"))
+        && !name.contains("dropin")
+        && !name.contains("source")
+}
+
+/// Actualización drop-in, atada a una versión concreta:
+/// `LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip`.
+fn is_dropin_asset(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".zip") && name.contains("dropin")
+}
+
+/// Todos los releases que traen paquete completo, del más nuevo al más viejo.
 pub fn list(include_prerelease: bool) -> Result<Vec<Release>> {
     let releases = fetch_json(include_prerelease)?;
     let mut out = Vec::new();
     for release in releases {
-        // v1.2.0 cambió los nombres: linux-proton-* pasó a linux-*.
-        let full = release.assets.iter().find(|a| {
-            let name = a.name.to_ascii_lowercase();
-            name.contains("linux-proton-full.zip") || name.contains("linux-full.zip")
-        });
+        let full = release.assets.iter().find(|a| is_full_asset(&a.name));
         let Some(full) = full else {
             continue;
         };
         let update = release
             .assets
             .iter()
-            .find(|a| {
-                let name = a.name.to_ascii_lowercase();
-                name.contains("linux-proton-update.zip") || name.contains("linux-update.zip")
-            })
+            .find(|a| is_dropin_asset(&a.name))
             .cloned();
         let version = version_from_tag(&release.tag_name)
             .or_else(|| version_from_asset(&full.name))
@@ -179,18 +186,18 @@ pub fn list(include_prerelease: bool) -> Result<Vec<Release>> {
     out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!(
-            "no encontré ningún release con paquete linux-proton-FULL.zip"
+            "no encontré ningún release con paquete completo LarpMoreBetter"
         ));
     }
     Ok(out)
 }
 
-/// Release estable más reciente que tenga paquete Linux/Proton.
+/// Release estable más reciente que tenga paquete completo.
 pub fn latest(include_prerelease: bool) -> Result<Release> {
     list(include_prerelease)?
         .into_iter()
         .next()
-        .ok_or_else(|| anyhow!("no encontré ningún release Linux/Proton"))
+        .ok_or_else(|| anyhow!("no encontré ningún release con paquete completo"))
 }
 
 /// Release concreto por versión (`1.1.4`) o etiqueta (`v1.1.4`).
@@ -206,65 +213,7 @@ pub fn find(version: &str, include_prerelease: bool) -> Result<Release> {
                 || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
                 || release.tag.to_ascii_lowercase() == wanted
         })
-        .ok_or_else(|| anyhow!("no encontré la versión {version} de larp con paquete Linux"))
-}
-
-/// Releases del fork `iceboerg00/larp-amd`: paquetes Windows completos que
-/// también se usan en Linux a través de Proton, con el runner oficial encima.
-pub fn list_larp_amd(include_prerelease: bool) -> Result<Vec<Release>> {
-    let releases = fetch_api(API_AMD, include_prerelease)?;
-    let mut out = Vec::new();
-    for release in releases {
-        let full = release.assets.iter().find(|a| {
-            let name = a.name.to_ascii_lowercase();
-            name.contains("larp-amd-fix") && name.ends_with(".zip")
-        });
-        let Some(full) = full else {
-            continue;
-        };
-        let version = release.tag_name.trim_start_matches('v').to_string();
-        out.push(Release {
-            tag: release.tag_name,
-            version,
-            prerelease: release.prerelease,
-            full: asset(full),
-            update: None,
-            notes: release.body,
-            published: release.published_at,
-        });
-    }
-    // La API no siempre devuelve los releases en orden de publicación.
-    out.sort_by(|a, b| b.published.cmp(&a.published));
-    if out.is_empty() {
-        return Err(anyhow!("no encontré paquetes de iceboerg00/larp-amd"));
-    }
-    Ok(out)
-}
-
-pub fn latest_larp_amd(include_prerelease: bool) -> Result<Release> {
-    list_larp_amd(include_prerelease)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("no hay releases de larp-amd"))
-}
-
-pub fn find_larp_amd(version: &str, include_prerelease: bool) -> Result<Release> {
-    let wanted = version.trim().trim_start_matches('v').to_ascii_lowercase();
-    if wanted.is_empty() {
-        return latest_larp_amd(include_prerelease);
-    }
-    list_larp_amd(include_prerelease)?
-        .into_iter()
-        .find(|release| {
-            release.version.to_ascii_lowercase() == wanted
-                || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
-        })
-        .ok_or_else(|| anyhow!("no encontré la versión {version} de larp-amd"))
-}
-
-/// Paquete oficial Linux/Proton del que se toman `linux/` y el README.
-pub fn linux_runner(include_prerelease: bool) -> Result<Asset> {
-    latest(include_prerelease).map(|release| release.full)
+        .ok_or_else(|| anyhow!("no encontré la versión {version} de larp"))
 }
 
 fn asset(a: &GhAsset) -> Asset {
@@ -291,16 +240,22 @@ fn version_from_asset(name: &str) -> Option<String> {
             .chars()
             .take_while(|c| c.is_ascii_digit() || *c == '.')
             .collect();
-        if core.split('.').count() >= 2 {
-            return Some(core);
+        // "LarpMoreBetter-0.8.1.zip": la extensión pega un punto final.
+        let core = core.trim_end_matches('.');
+        if !core.is_empty() && core.split('.').count() >= 2 {
+            return Some(core.to_string());
         }
     }
     None
 }
 
-/// Versión instalada, leída de `BUILD.txt` (`larp v1.1.6 [...]`).
+/// Versión instalada, leída de `BUILD.txt` (`larp v1.1.6 [...]` en los
+/// paquetes antiguos; `LarpMoreBetter 0.8.1 for Windows x64` en los actuales,
+/// que lo guardan en `bin/BUILD.txt`).
 pub fn installed_version(dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join("BUILD.txt")).ok()?;
+    let text = std::fs::read_to_string(dir.join("BUILD.txt"))
+        .or_else(|_| std::fs::read_to_string(dir.join("bin/BUILD.txt")))
+        .ok()?;
     let first = text.lines().next().unwrap_or_default();
     // Los paquetes del fork anotan la fecha: "built 2026-12-05".
     for token in first.split_whitespace() {
@@ -351,12 +306,29 @@ mod tests {
     #[test]
     fn parses_versions() {
         assert_eq!(version_from_tag("v1.1.6"), Some("1.1.6".into()));
-        assert_eq!(version_from_tag("v1.1.6-amd"), Some("1.1.6".into()));
+        assert_eq!(version_from_tag("v0.7.0-hotfix2"), Some("0.7.0".into()));
         assert_eq!(
-            version_from_asset("larp-v1.1.6-linux-proton-FULL.zip"),
-            Some("1.1.6".into())
+            version_from_asset("LarpMoreBetter-0.8.1.zip"),
+            Some("0.8.1".into())
         );
         assert!(is_newer("1.1.5", "1.1.6"));
         assert!(!is_newer("1.1.6", "1.1.6"));
+    }
+
+    #[test]
+    fn matches_the_new_package_names() {
+        // Paquetes completos del repositorio larp-more-better.
+        assert!(is_full_asset("LarpMoreBetter-0.8.1.zip"));
+        assert!(is_full_asset("larp-more-better-v0.6.3-universal.zip"));
+        // Drop-in, fuente y sumarios: no son paquetes completos.
+        assert!(!is_full_asset("LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip"));
+        assert!(!is_full_asset("LarpMoreBetter-0.7.0-hotfix2-dropin.zip"));
+        assert!(!is_full_asset("larp-more-better-v0.6.0-source-58cf4da.zip"));
+        assert!(!is_full_asset("LarpMoreBetter-0.8.1.SHA256SUMS.txt"));
+        assert!(!is_full_asset("enable-large-pages.ps1"));
+        // Drop-ins de actualización.
+        assert!(is_dropin_asset("LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip"));
+        assert!(is_dropin_asset("LarpMoreBetter-0.7.0-hotfix2-dropin.zip"));
+        assert!(!is_dropin_asset("LarpMoreBetter-0.8.1.zip"));
     }
 }

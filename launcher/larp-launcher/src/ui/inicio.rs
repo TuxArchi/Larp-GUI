@@ -41,18 +41,9 @@ impl App {
             self.hero_card(ui, &mut act);
         }
 
-        if self.is_fork() {
+        for note in larp_launcher_core::install::gpu_caveats(&self.gpu) {
             ui.add_space(6.0);
-            widgets::notice(
-                ui,
-                widgets::Kind::Info,
-                "Perfil larp-amd: paquete del fork con el runner Linux/Proton oficial. No se mezcla con la instalación oficial.",
-            );
-        } else {
-            for note in larp_launcher_core::install::gpu_caveats(&self.gpu) {
-                ui.add_space(6.0);
-                widgets::notice(ui, widgets::Kind::Warn, &note);
-            }
+            widgets::notice(ui, widgets::Kind::Warn, &note);
         }
         if !self.tools.all_deps() {
             ui.add_space(6.0);
@@ -543,15 +534,9 @@ impl App {
                 i18n::tr("Instalar larp").into(),
                 format!(
                     "{} ({size}).\n{} · {}.",
-                    if self.is_fork() {
-                        i18n::tr(
-                            "Descarga el paquete de larp-amd, le añade el runner Linux/Proton oficial y prepara el prefijo.",
-                        )
-                    } else {
-                        i18n::tr(
-                            "Descarga el paquete Linux/Proton oficial, lo coloca en su carpeta y prepara el prefijo de Proton.",
-                        )
-                    },
+                    i18n::tr(
+                        "Descarga el paquete oficial de larp-more-better, lo coloca en su carpeta y lo lanza con Proton.",
+                    ),
                     i18n::tr("Versión a instalar"),
                     self.selected_install_label(),
                 ),
@@ -647,13 +632,7 @@ impl App {
             (
                 self.version
                     .as_ref()
-                    .map(|v| {
-                        if self.is_fork() {
-                            v.clone()
-                        } else {
-                            format!("v{v}")
-                        }
-                    })
+                    .map(|v| format!("v{v}"))
                     .unwrap_or_else(|| i18n::tr("sin instalar").into()),
                 i18n::tr("Versión"),
                 if self.prepared {

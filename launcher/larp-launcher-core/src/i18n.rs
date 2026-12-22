@@ -139,10 +139,18 @@ const EN: &[(&str, &str)] = &[
     ),
     ("Instalar larp", "Install larp"),
     (
-        "Descarga el paquete Linux/Proton oficial, lo coloca en su carpeta y prepara el prefijo de Proton.",
-        "Downloads the official Linux/Proton package, places it in its folder and prepares the Proton prefix.",
+        "Descarga el paquete oficial de larp-more-better, lo coloca en su carpeta y lo lanza con Proton.",
+        "Downloads the official larp-more-better package, places it in its folder and launches it with Proton.",
     ),
     ("Preparar el prefijo", "Prepare the prefix"),
+    (
+        "este paquete no trae linux/setup.sh; el prefijo de Proton se crea solo al jugar",
+        "this package doesn't ship linux/setup.sh; the Proton prefix is created automatically on first launch",
+    ),
+    (
+        "este paquete no trae linux/setup.sh; nada que comprobar",
+        "this package doesn't ship linux/setup.sh; nothing to check",
+    ),
     (
         "Ya está instalado. Falta crear el prefijo de Proton e instalar el d3dcompiler nativo.",
         "It is installed. The Proton prefix and the native d3dcompiler still need to be prepared.",

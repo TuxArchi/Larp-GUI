@@ -3,3 +3,4 @@
 *.zip
 *.log
 !larp-launcher-win-core/assets/zrox/Z-ROX.exe
+!larp-launcher-win-core/assets/zrox/zrox-pad.exe

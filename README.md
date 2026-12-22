@@ -1,17 +1,17 @@
 # Larp Launcher
 
-Instalador, actualizador y configurador gráfico para los paquetes de [larp](https://github.com/gamingwithhomie/larp), en Linux y Windows. Incluye un perfil opcional para el fork AMD [larp-amd](https://github.com/iceboerg00/larp-amd).
+Instalador, actualizador y configurador gráfico para los paquetes de [larp-more-better](https://github.com/larp-more-better/larp-more-better), en Linux y Windows. Es la fuente oficial actual: el repositorio anterior (`gamingwithhomie/larp`) fue retirado por DMCA.
 
 ## Alcance
 
 - Este repositorio **solo contiene la interfaz gráfica**.
 - **No incluye** el port `larp`, el título, archivos del título, código del título ni assets propietarios.
 - La app descarga y ejecuta los paquetes que publican los repositorios soportados. Tú aportas tu propia copia del título.
-- No está afiliada ni respaldada por los autores de `larp`, por los autores de `larp-amd` ni por los titulares del título.
+- No está afiliada ni respaldada por los autores de `larp` ni por los titulares del título.
 
-**Soporte actual:** repositorio oficial de `larp` y perfil opcional `larp-amd`.
+**Soporte actual:** repositorio oficial [larp-more-better](https://github.com/larp-more-better/larp-more-better), que publica un único paquete para todas las GPU.
 
-**Roadmap (sin fecha):** otros forks podrían añadirse como perfiles. Cada uno necesita su propio perfil y validación; no se mezclan paquetes entre perfiles.
+**Nota (v0.3.0):** se eliminó el perfil `larp-amd` (su repositorio fue retirado por DMCA). Si tenías una instalación del fork, bórrala e instala de nuevo desde `larp-more-better`; el lanzador no reutiliza esas carpetas.
 
 ## Plataformas
 
@@ -22,14 +22,12 @@ Instalador, actualizador y configurador gráfico para los paquetes de [larp](htt
 
 ## Qué hace
 
-- **Perfiles**: `official` (por defecto) y `larp-amd` (opt-in). Cada perfil usa su propia carpeta y su propio estado de versión.
-- **Instalar / reparar**: descarga el paquete del perfil y canal elegidos, lo extrae y lo copia en la carpeta de instalación. Conserva los datos de usuario que ya existan.
-- **Actualizar**: usa el paquete de actualización del canal cuando existe; si no, el completo.
-- **Elegir versión**: última o cualquier release del perfil que tenga paquete para la plataforma.
+- **Instalar / reparar**: descarga el paquete del perfil elegido, lo extrae y lo copia en la carpeta de instalación. Conserva los datos de usuario que ya existan.
+- **Actualizar**: descarga el paquete completo más reciente (los `dropin` del repositorio actual van atados a una versión concreta y no se aplican a ciegas).
+- **Elegir versión**: última o cualquier release que tenga paquete para la plataforma.
 - **Configurar**: perfil alto/bajo, Proton (Linux), GPU, modo de pantalla, upscaler, calidad, generación de fotogramas, Reflex, HDR, exposición, resolución, primera persona, controles, prompts, sensibilidad, mando, DirectStorage, hilos de precarga, idioma y opciones avanzadas.
-- **Linux**: prepara el entorno de Proton con los scripts oficiales, detecta `umu-run`/`winetricks` y Proton, y lanza mediante `linux/run.sh`.
-- **Windows**: detecta NVIDIA/AMD, permite aplicar el perfil de shaders NVIDIA (con UAC), genera un script de lanzamiento y escribe el log del título. En el perfil oficial usa los canales `windows-nvidia` (estable) y `windows-amd` (test); en `larp-amd` usa los paquetes completos del fork.
-- **Perfil `larp-amd`**: descarga los paquetes del fork `iceboerg00/larp-amd`, con sus opciones propias (`heap_first_lane`, `wave_lanes`, `fsr_fg_version`, `darner_mouse`, `gpu_debug`). En Linux se le añade el runner Linux/Proton oficial. Es un fork de la comunidad: revísalo antes de usarlo.
+- **Linux**: detecta `umu-run`/`winetricks` y Proton; lanza mediante `linux/run.sh` en instalaciones antiguas y, con los paquetes actuales (que no traen scripts de Linux), lanza `bin/larp.exe` directamente con Proton.
+- **Windows**: detecta NVIDIA/AMD, permite aplicar el perfil de shaders NVIDIA (con UAC), genera un script de lanzamiento y escribe el log del título. Usa el paquete completo de `larp-more-better` (un único paquete para todas las GPU).
 - **Mantenimiento**: limpiar la caché, editar controles, exportar partidas a ZIP, abrir carpetas y consultar registros.
 - **Seguridad**: no permite instalar, actualizar ni limpiar la caché mientras el título está en ejecución.
 
@@ -62,7 +60,7 @@ chmod +x Larp-Launcher-x86_64.AppImage
 ```
 
 1. Elige el **ejecutable del título**.
-2. En **Ajustes**, elige perfil (`official` o `larp-amd`), Proton y versión.
+2. En **Ajustes**, elige Proton y versión.
 3. **Instalar**.
 4. **Jugar**.
 
@@ -71,8 +69,7 @@ chmod +x Larp-Launcher-x86_64.AppImage
 1. Descomprime `Larp-Launcher-Windows-x86_64.zip`.
 2. Ejecuta `LarpLauncher.exe`.
 3. Elige el **ejecutable del título**.
-4. Elige perfil: `official` (con canal Automático, NVIDIA estable o AMD test) o `larp-amd`.
-5. Elige versión, **Instalar** y después **Jugar**.
+4. Elige versión, **Instalar** y después **Jugar**.
 
 ## Ajustes importantes
 
@@ -93,7 +90,7 @@ Las claves de Linux se escriben en `~/.config/larp/linux.env`; las de Windows se
 
 | Qué | Dónde |
 | --- | --- |
-| Instalación | La carpeta elegida (por defecto `~/Larp`; `larp-amd` usa `~/Larp-AMD`) |
+| Instalación | La carpeta elegida (por defecto `~/Larp`) |
 | Configuración | `~/.config/larp/linux.env` |
 | Preferencias | `~/.config/larp-launcher/config.toml` |
 | Datos y partidas | `~/.local/share/larp` |
@@ -105,7 +102,7 @@ Las claves de Linux se escriben en `~/.config/larp/linux.env`; las de Windows se
 
 | Qué | Dónde |
 | --- | --- |
-| Instalación | La carpeta elegida (por defecto `%USERPROFILE%\Larp`; `larp-amd` usa `%USERPROFILE%\Larp-AMD`) |
+| Instalación | La carpeta elegida (por defecto `%USERPROFILE%\Larp`) |
 | Caché | `<instalación>\cache` |
 | Datos y partidas | `<instalación>\data` |
 | Log del título | `<instalación>\logs\play.log` |
@@ -143,29 +140,26 @@ Genera `windows/Larp-Launcher-Windows-x86_64.zip`.
 ```sh
 ./larp-launcher --check
 ./larp-launcher --install
-./larp-launcher --install --larp-version 1.1.4
-./larp-launcher --install --profile larp-amd
+./larp-launcher --install --larp-version 0.8.1
 ./larp-launcher --update
 ./larp-launcher --check --json
 ```
 
-`--dir` cambia la carpeta de instalación. `--profile official|larp-amd` elige el perfil. `--larp-version` elige una versión concreta. `LARP_LINUX_CONFIG` permite usar otro `linux.env`.
+`--dir` cambia la carpeta de instalación. `--larp-version` elige una versión concreta. `LARP_LINUX_CONFIG` permite usar otro `linux.env`.
 
 ## Cómo funciona
 
-1. Consulta los releases del perfil elegido.
-2. Descarga el paquete del canal y la plataforma elegidos.
+1. Consulta los releases del repositorio oficial.
+2. Descarga el paquete completo elegido.
 3. Extrae en una carpeta temporal y copia sobre la instalación, conservando los datos de usuario.
-4. En `larp-amd` sobre Linux, añade el runner Linux/Proton oficial.
-5. Escribe la configuración y prepara el lanzamiento.
-6. Lanza el paquete con el entorno configurado.
+4. Escribe la configuración y prepara el lanzamiento.
+5. Lanza el paquete con el entorno configurado.
 
 La app no modifica el código del port ni del título. Solo genera configuración y scripts de lanzamiento.
 
 ## Créditos y licencia
 
-- **[larp](https://github.com/gamingwithhomie/larp)**, GPL-3.0-or-later.
-- **[larp-amd](https://github.com/iceboerg00/larp-amd)**, fork de la comunidad, GPL-3.0-or-later.
+- **[larp-more-better](https://github.com/larp-more-better/larp-more-better)**, GPL-3.0-or-later. Fuente oficial actual de los paquetes; el repositorio anterior `gamingwithhomie/larp` fue retirado por DMCA.
 - Interfaz basada en **[Victory-xmem-tux](https://github.com/TuxArchi/Victory-xmem-tux)** (TuxArchi), GPL-3.0-or-later. De ahí vienen el lenguaje visual, el tema, los componentes egui y parte de la estructura de trabajos.
 - Tipografía [Geist](https://github.com/vercel/geist-font), SIL Open Font License.
 - Iconos [Remix Icon](https://remixicon.com), Apache-2.0.

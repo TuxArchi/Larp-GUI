@@ -509,6 +509,7 @@ const EN: &[(&str, &str)] = &[
     ("Abrir configuración de gráficos", "Open graphics settings"),
     ("Archivos y carpetas", "Files and folders"),
     ("Canal", "Channel"),
+    ("Fuente", "Source"),
     ("Comprobar perfil NVIDIA", "Check NVIDIA profile"),
     ("Desactivada", "Off"),
     (
@@ -528,8 +529,8 @@ const EN: &[(&str, &str)] = &[
     ("todavía no hay instalación", "no installation yet"),
     ("Última", "Latest"),
     (
-        "No pude detectar la GPU; elige el canal NVIDIA o AMD en Ajustes.",
-        "Could not detect the GPU; choose the NVIDIA or AMD channel in Settings.",
+        "No pude detectar la GPU; el perfil alto/bajo se elige a mano en Ajustes.",
+        "Could not detect the GPU; choose the high/low profile manually in Settings.",
     ),
     ("ejecutable del título guardado", "title executable saved"),
     ("no es un ejecutable válido: {}", "not a valid executable: {}"),

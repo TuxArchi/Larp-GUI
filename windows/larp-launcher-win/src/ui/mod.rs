@@ -270,10 +270,6 @@ impl App {
 
     // ------------------------------------------------------------- estado
 
-    pub(crate) fn is_fork(&self) -> bool {
-        self.settings.is_fork()
-    }
-
     pub(crate) fn channel(&self) -> Channel {
         match self.settings.channel() {
             Channel::Auto => {
@@ -290,15 +286,8 @@ impl App {
     pub(crate) fn refresh(&mut self) {
         self.gpu = detect::gpu();
         self.installed = detect::is_install(&self.install_dir);
-        if self.is_fork() {
-            self.version = detect::launcher_state(&self.install_dir)
-                .map(|(_, version)| version)
-                .filter(|version| !version.is_empty());
-            self.installed_channel = None;
-        } else {
-            self.version = release::installed_version(&self.install_dir);
-            self.installed_channel = release::installed_channel(&self.install_dir);
-        }
+        self.version = release::installed_version(&self.install_dir);
+        self.installed_channel = release::installed_channel(&self.install_dir);
         self.game = if self.settings.game_exe.trim().is_empty() {
             None
         } else {
@@ -309,7 +298,7 @@ impl App {
     pub(crate) fn refresh_nv(&mut self) {
         self.nv_status = None;
         self.nv_error = None;
-        if !self.installed || self.is_fork() || self.gpu.vendor != detect::GpuVendor::Nvidia {
+        if !self.installed || self.gpu.vendor != detect::GpuVendor::Nvidia {
             return;
         }
         let exe = self.install_dir.join("bin/larp.exe");
@@ -358,20 +347,14 @@ impl App {
     }
 
     pub(crate) fn update_available(&self) -> bool {
-        if self.is_fork() {
-            return match (&self.release, &self.version) {
-                (Some(release), Some(installed)) => {
-                    !release.version.eq_ignore_ascii_case(installed)
-                }
-                (Some(_), None) => false,
-                _ => false,
-            };
-        }
-        if self.channel_mismatch() {
-            return false;
-        }
         match (&self.release, &self.version) {
-            (Some(release), Some(installed)) => release::is_newer(installed, &release.version),
+            // Cualquier diferencia de versión es una actualización: con el
+            // cambio de fuente oficial (1.1.x antiguo → 0.8.x nuevo) una
+            // instalación vieja puede ser "más nueva" que el último paquete
+            // y aun así necesita migrar.
+            (Some(release), Some(installed)) => {
+                !release.version.eq_ignore_ascii_case(installed)
+            }
             _ => false,
         }
     }
@@ -432,11 +415,6 @@ impl App {
 
     pub(crate) fn save_now(&mut self) {
         self.settings.dir = self.install_dir.to_string_lossy().to_string();
-        if self.settings.is_fork() {
-            self.settings.dir_fork = self.settings.dir.clone();
-        } else {
-            self.settings.dir_official = self.settings.dir.clone();
-        }
         self.settings.console = self.settings.console().to_string();
         self.settings.screen = self.screen.code().to_string();
         self.settings.lang = i18n::code().to_string();
@@ -484,58 +462,11 @@ impl App {
         };
         self.install_dir = dir;
         self.settings.dir = self.install_dir.to_string_lossy().to_string();
-        if self.settings.is_fork() {
-            self.settings.dir_fork = self.settings.dir.clone();
-        } else {
-            self.settings.dir_official = self.settings.dir.clone();
-        }
         let _ = self.settings.save();
         self.refresh();
         self.refresh_nv();
         self.say(
             format!("carpeta de instalación: {}", pretty_path(&self.install_dir)),
-            false,
-        );
-    }
-
-    pub(crate) fn set_profile(&mut self, profile: &str) {
-        if self.settings.profile == profile || !matches!(profile, "official" | "larp-amd") {
-            return;
-        }
-        if self.settings.is_fork() {
-            self.settings.dir_fork = self.install_dir.to_string_lossy().to_string();
-        } else {
-            self.settings.dir_official = self.install_dir.to_string_lossy().to_string();
-        }
-        self.settings.profile = profile.to_string();
-        self.settings.install_version.clear();
-        self.install_dir = if profile == "larp-amd" {
-            if self.settings.dir_fork.is_empty() {
-                detect::default_fork_dir()
-            } else {
-                PathBuf::from(&self.settings.dir_fork)
-            }
-        } else if self.settings.dir_official.is_empty() {
-            larp_launcher_win_core::settings::default_install_dir()
-        } else {
-            PathBuf::from(&self.settings.dir_official)
-        };
-        self.settings.dir = self.install_dir.to_string_lossy().to_string();
-        self.update_rx = None;
-        self.releases.clear();
-        self.release = None;
-        self.update_error = None;
-        self.update_applied = false;
-        self.refresh();
-        self.refresh_nv();
-        self.check_updates();
-        self.save_now();
-        self.say(
-            if profile == "larp-amd" {
-                "perfil larp-amd: paquetes del fork AMD, en su propia carpeta"
-            } else {
-                "perfil oficial: paquetes de larp"
-            },
             false,
         );
     }
@@ -574,7 +505,6 @@ impl App {
         let dir = self.install_dir.clone();
         let game = self.game.as_ref().map(|g| g.dir.clone());
         let settings = self.settings.clone();
-        let fork = settings.is_fork();
         let channel = self.channel();
         let target = self.settings.install_version.trim().to_string();
         let chosen = self.selected_install();
@@ -584,13 +514,7 @@ impl App {
             let release = match chosen {
                 Some(release) => release,
                 None => {
-                    let fetched = if fork {
-                        if target.is_empty() {
-                            release::latest_larp_amd(settings.include_fork_tests)
-                        } else {
-                            release::find_larp_amd(&target, settings.include_fork_tests)
-                        }
-                    } else if target.is_empty() {
+                    let fetched = if target.is_empty() {
                         release::latest(channel, false)
                     } else {
                         release::find(channel, &target, false)
@@ -628,34 +552,26 @@ impl App {
                 sink.log(&format!("{err:#}"));
                 return false;
             }
-            if fork {
-                if let Err(err) = install::write_launcher_state(&dir, "larp-amd", &release.version)
-                {
-                    sink.log(&format!("no pude anotar la versión: {err}"));
-                }
-            } else {
-                let got = release::installed_version(&dir);
-                let got_channel = release::installed_channel(&dir);
-                if got.as_deref() != Some(release.version.as_str())
-                    || got_channel != Some(release.channel)
-                {
-                    sink.log(&format!(
-                        "aviso: se instaló v{} ({:?}) pero se esperaba {} ({})",
-                        got.clone().unwrap_or_else(|| "?".into()),
-                        got_channel,
-                        release.version,
-                        release.channel
-                    ));
-                }
-                let _ = install::write_launcher_state(&dir, "official", &release.version);
-                if settings.clear_cache_on_switch
-                    && (previous.as_deref() != got.as_deref() || previous_channel != got_channel)
-                {
-                    sink.stage("limpiar caché");
-                    sink.log("limpiando la caché porque cambia la versión o el canal");
-                    if let Err(err) = install::clear_cache(&dir, &sink) {
-                        sink.log(&format!("no pude limpiar la caché: {err:#}"));
-                    }
+            let got = release::installed_version(&dir);
+            let got_channel = release::installed_channel(&dir);
+            if got.as_deref() != Some(release.version.as_str())
+                || got_channel.is_some_and(|c| c != release.channel)
+            {
+                sink.log(&format!(
+                    "aviso: se instaló v{} ({:?}) pero se esperaba {} ({})",
+                    got.clone().unwrap_or_else(|| "?".into()),
+                    got_channel,
+                    release.version,
+                    release.channel
+                ));
+            }
+            if settings.clear_cache_on_switch
+                && (previous.as_deref() != got.as_deref() || previous_channel != got_channel)
+            {
+                sink.stage("limpiar caché");
+                sink.log("limpiando la caché porque cambia la versión o el canal");
+                if let Err(err) = install::clear_cache(&dir, &sink) {
+                    sink.log(&format!("no pude limpiar la caché: {err:#}"));
                 }
             }
             sink.stage("configurar");
@@ -688,25 +604,22 @@ impl App {
         let dir = self.install_dir.clone();
         let game = self.game.as_ref().map(|g| g.dir.clone());
         let settings = self.settings.clone();
-        let fork = settings.is_fork();
         let channel = self.channel();
         let previous = self.version.clone();
         let previous_channel = self.installed_channel;
         let job = Job::spawn_task(i18n::tr("Actualizando larp"), move |sink| {
-            let release = if fork {
-                release::latest_larp_amd(settings.include_fork_tests)
-            } else {
-                release::latest(channel, false)
-            };
-            let release = match release {
+            let release = match release::latest(channel, false) {
                 Ok(release) => release,
                 Err(err) => {
                     sink.log(&format!("no pude consultar GitHub: {err:#}"));
                     return false;
                 }
             };
-            let update = if fork { None } else { release.update.clone() };
-            let asset = update.clone().unwrap_or_else(|| release.full.clone());
+            // Los drop-in del repositorio actual van atados a una versión
+            // concreta ("dropin-from-0.8.0"): aplicarlos a ciegas rompería
+            // instalaciones de otras versiones, así que siempre se usa el
+            // paquete completo.
+            let asset = release.full.clone();
             sink.log(&format!(
                 "actualizando a {} · {}",
                 release.label(),
@@ -731,20 +644,15 @@ impl App {
                 sink.log(&format!("{err:#}"));
                 return false;
             }
-            if fork {
-                let _ = install::write_launcher_state(&dir, "larp-amd", &release.version);
-            } else {
-                let got = release::installed_version(&dir);
-                let got_channel = release::installed_channel(&dir);
-                let _ = install::write_launcher_state(&dir, "official", &release.version);
-                if settings.clear_cache_on_switch
-                    && (previous.as_deref() != got.as_deref() || previous_channel != got_channel)
-                {
-                    sink.stage("limpiar caché");
-                    sink.log("limpiando la caché porque cambia la versión o el canal");
-                    if let Err(err) = install::clear_cache(&dir, &sink) {
-                        sink.log(&format!("no pude limpiar la caché: {err:#}"));
-                    }
+            let got = release::installed_version(&dir);
+            let got_channel = release::installed_channel(&dir);
+            if settings.clear_cache_on_switch
+                && (previous.as_deref() != got.as_deref() || previous_channel != got_channel)
+            {
+                sink.stage("limpiar caché");
+                sink.log("limpiando la caché porque cambia la versión o el canal");
+                if let Err(err) = install::clear_cache(&dir, &sink) {
+                    sink.log(&format!("no pude limpiar la caché: {err:#}"));
                 }
             }
             sink.stage("configurar");
@@ -797,13 +705,6 @@ impl App {
                     sink.log(&format!("no pude limpiar la caché: {err:#}"));
                 }
             }
-            let got = release::installed_version(&dir).unwrap_or_default();
-            let profile = if settings.is_fork() {
-                "larp-amd"
-            } else {
-                "official"
-            };
-            let _ = install::write_launcher_state(&dir, profile, &got);
             sink.stage("configurar");
             settings.apply_options(&dir);
             if let Some(game) = &game {
@@ -1141,14 +1042,8 @@ impl App {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let channel = self.channel();
-        let fork = self.is_fork();
-        let include_tests = self.settings.include_fork_tests;
         std::thread::spawn(move || {
-            let list = if fork {
-                release::list_larp_amd(include_tests)
-            } else {
-                release::list(channel, false)
-            };
+            let list = release::list(channel, false);
             let _ = tx.send(list.map_err(|e| format!("{e:#}")));
         });
         self.update_rx = Some(rx);

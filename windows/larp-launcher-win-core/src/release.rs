@@ -9,8 +9,10 @@ use serde::Deserialize;
 
 use crate::detect::{self, GpuVendor};
 
-const API: &str = "https://api.github.com/repos/gamingwithhomie/larp/releases?per_page=100";
-const API_AMD: &str = "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=100";
+// Fuente oficial actual: larp-more-better (el repositorio antiguo
+// gamingwithhomie/larp fue retirado por DMCA).
+const API: &str =
+    "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=100";
 const USER_AGENT: &str = concat!("LarpLauncherWin/", env!("CARGO_PKG_VERSION"));
 
 static FROM_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -107,13 +109,9 @@ pub struct Release {
 
 impl Release {
     pub fn label(&self) -> String {
-        let mut label = if self.channel == "larp-amd" {
-            format!("{} (larp-amd)", self.version)
-        } else if self.channel == "amd" {
-            format!("v{} (AMD test)", self.version)
-        } else {
-            format!("v{}", self.version)
-        };
+        // El repositorio oficial actual publica un único paquete: el canal
+        // ya no distingue NVIDIA/AMD.
+        let mut label = format!("v{}", self.version);
         if self.prerelease {
             label.push_str(" · prueba");
         }
@@ -135,28 +133,22 @@ fn format_mb(bytes: u64) -> String {
 }
 
 fn cache_path() -> std::path::PathBuf {
-    crate::settings::cache_dir().join("releases.json")
-}
-
-fn cache_path_for(api: &str) -> std::path::PathBuf {
-    if api == API_AMD {
-        crate::settings::cache_dir().join("releases-larp-amd.json")
-    } else {
-        cache_path()
-    }
+    // Nombre nuevo: la caché anterior (`releases.json`) guarda la lista del
+    // repositorio antiguo (gamingwithhomie/larp) y no sirve.
+    crate::settings::cache_dir().join("releases-lmb.json")
 }
 
 fn fetch_json() -> Result<Vec<GhRelease>> {
-    fetch_api(API)
+    fetch_api()
 }
 
-fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
+fn fetch_api() -> Result<Vec<GhRelease>> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .build();
     let response = agent
-        .get(api)
+        .get(API)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .call();
@@ -167,15 +159,16 @@ fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
             let text = resp
                 .into_string()
                 .context("no pude leer la respuesta de GitHub")?;
-            if let Some(parent) = cache_path_for(api).parent() {
+            if let Some(parent) = cache_path().parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = std::fs::write(cache_path_for(api), &text);
+            let _ = std::fs::write(cache_path(), &text);
             text
         }
         Err(err) => {
-            let cached = std::fs::read_to_string(cache_path_for(api)).ok();
-            let fresh = std::fs::metadata(cache_path_for(api))
+            // Sin red o límite de la API: sirve la última lista durante 7 días.
+            let cached = std::fs::read_to_string(cache_path()).ok();
+            let fresh = std::fs::metadata(cache_path())
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -196,30 +189,36 @@ fn fetch_api(api: &str) -> Result<Vec<GhRelease>> {
     Ok(releases)
 }
 
-fn find_asset<'a>(release: &'a GhRelease, needle: &str) -> Option<&'a GhAsset> {
-    release
-        .assets
-        .iter()
-        .find(|a| a.name.to_ascii_lowercase().contains(needle))
+/// Paquete completo del repositorio oficial: `LarpMoreBetter-0.8.1.zip` o, en
+/// las versiones antiguas, `larp-more-better-v0.6.3-universal.zip`. Excluye
+/// los drop-in de actualización, los ZIP de código fuente y los sumarios.
+fn is_full_asset(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".zip")
+        && (name.contains("larpmorebetter") || name.contains("larp-more-better"))
+        && !name.contains("dropin")
+        && !name.contains("source")
+}
+
+/// Actualización drop-in, atada a una versión concreta:
+/// `LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip`.
+fn is_dropin_asset(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".zip") && name.contains("dropin")
 }
 
 fn to_release(release: GhRelease, channel: &'static str) -> Option<Release> {
-    // v1.2.0 cambió los nombres: windows-nvidia-* pasó a windows-*.
-    let full_needles: &[&str] = match channel {
-        "amd" => &["windows-amd-full.zip"],
-        _ => &["windows-nvidia-full.zip", "windows-full.zip"],
-    };
-    let update_needles: &[&str] = match channel {
-        "amd" => &["windows-amd-update.zip"],
-        _ => &["windows-nvidia-update.zip", "windows-update.zip"],
-    };
-    let full = full_needles
+    // El repositorio oficial actual (larp-more-better) publica un único
+    // paquete para todas las GPU: ya no hay canales NVIDIA/AMD.
+    let full = release
+        .assets
         .iter()
-        .find_map(|needle| find_asset(&release, needle))?
+        .find(|a| is_full_asset(&a.name))?
         .clone();
-    let update = update_needles
+    let update = release
+        .assets
         .iter()
-        .find_map(|needle| find_asset(&release, needle))
+        .find(|a| is_dropin_asset(&a.name))
         .cloned();
     let version = version_from_tag(&release.tag_name)
         .or_else(|| version_from_asset(&full.name))
@@ -257,8 +256,7 @@ pub fn list(channel: Channel, _include_prerelease: bool) -> Result<Vec<Release>>
     out.sort_by(|a, b| b.published.cmp(&a.published));
     if out.is_empty() {
         return Err(anyhow!(
-            "no encontré ningún release de Windows para el canal {}",
-            channel.label()
+            "no encontré ningún release de Windows con paquete completo LarpMoreBetter"
         ));
     }
     out.sort_by(|a, b| compare(&b.version, &a.version));
@@ -292,75 +290,12 @@ pub fn find(channel: Channel, version: &str, include_prerelease: bool) -> Result
         })
 }
 
-/// Releases del fork `iceboerg00/larp-amd` (paquetes Windows completos).
-pub fn list_larp_amd(_include_prerelease: bool) -> Result<Vec<Release>> {
-    let releases = fetch_api(API_AMD)?;
-    let mut out = Vec::new();
-    for release in releases {
-        let full = release.assets.iter().find(|a| {
-            let name = a.name.to_ascii_lowercase();
-            name.contains("larp-amd-fix") && name.ends_with(".zip")
-        });
-        let Some(full) = full else {
-            continue;
-        };
-        let version = release.tag_name.trim_start_matches('v').to_string();
-        out.push(Release {
-            tag: release.tag_name,
-            version,
-            channel: "larp-amd",
-            prerelease: release.prerelease,
-            full: asset(full),
-            update: None,
-            notes: release.body,
-            published: release.published_at,
-        });
-    }
-    // La API no siempre devuelve los releases en orden de publicación.
-    out.sort_by(|a, b| b.published.cmp(&a.published));
-    if out.is_empty() {
-        return Err(anyhow!(
-            "no encontré paquetes Windows en iceboerg00/larp-amd"
-        ));
-    }
-    Ok(out)
-}
-
-pub fn latest_larp_amd(include_prerelease: bool) -> Result<Release> {
-    list_larp_amd(include_prerelease)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("no hay releases de larp-amd"))
-}
-
-pub fn find_larp_amd(version: &str, include_prerelease: bool) -> Result<Release> {
-    let wanted = version.trim().trim_start_matches('v').to_ascii_lowercase();
-    if wanted.is_empty() {
-        return latest_larp_amd(include_prerelease);
-    }
-    list_larp_amd(include_prerelease)?
-        .into_iter()
-        .find(|release| {
-            release.version.to_ascii_lowercase() == wanted
-                || release.tag.trim_start_matches('v').to_ascii_lowercase() == wanted
-        })
-        .ok_or_else(|| anyhow!("no encontré la versión {} de larp-amd", version))
-}
-
 pub fn installed_version(dir: &Path) -> Option<String> {
     detect::installed_version(dir)
 }
 
 pub fn installed_channel(dir: &Path) -> Option<&'static str> {
     detect::installed_channel(dir)
-}
-
-fn asset(a: &GhAsset) -> Asset {
-    Asset {
-        name: a.name.clone(),
-        url: a.browser_download_url.clone(),
-        size: a.size,
-    }
 }
 
 fn version_from_tag(tag: &str) -> Option<String> {
@@ -379,8 +314,10 @@ fn version_from_asset(name: &str) -> Option<String> {
             .chars()
             .take_while(|c| c.is_ascii_digit() || *c == '.')
             .collect();
-        if core.split('.').count() >= 2 {
-            return Some(core);
+        // "LarpMoreBetter-0.8.1.zip": la extensión pega un punto final.
+        let core = core.trim_end_matches('.');
+        if !core.is_empty() && core.split('.').count() >= 2 {
+            return Some(core.to_string());
         }
     }
     None
@@ -409,29 +346,44 @@ mod tests {
     #[test]
     fn parses_versions() {
         assert_eq!(version_from_tag("v1.1.6"), Some("1.1.6".into()));
-        assert_eq!(version_from_tag("v1.1.6-amd"), Some("1.1.6".into()));
+        assert_eq!(version_from_tag("v0.7.0-hotfix2"), Some("0.7.0".into()));
         assert_eq!(
-            version_from_asset("larp-v1.1.6-windows-nvidia-FULL.zip"),
-            Some("1.1.6".into())
+            version_from_asset("LarpMoreBetter-0.8.1.zip"),
+            Some("0.8.1".into())
         );
         assert!(is_newer("1.1.5", "1.1.6"));
     }
 
     #[test]
-    fn channels_use_their_assets() {
+    fn single_package_for_every_channel() {
         let json = r#"[
-            {"tag_name":"v1.1.6","prerelease":false,"assets":[
-                {"name":"larp-v1.1.6-windows-nvidia-FULL.zip","browser_download_url":"u","size":1},
-                {"name":"larp-v1.1.6-windows-nvidia-UPDATE.zip","browser_download_url":"u2","size":2}]},
-            {"tag_name":"v1.1.6-amd","prerelease":true,"assets":[
-                {"name":"larp-v1.1.6-windows-amd-FULL.zip","browser_download_url":"u3","size":3}]}
+            {"tag_name":"v0.8.1","prerelease":false,"assets":[
+                {"name":"LarpMoreBetter-0.8.1.zip","browser_download_url":"u","size":1},
+                {"name":"LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip","browser_download_url":"u2","size":2},
+                {"name":"LarpMoreBetter-0.8.1.SHA256SUMS.txt","browser_download_url":"u3","size":3}]},
+            {"tag_name":"v0.7.0-hotfix2","prerelease":true,"assets":[
+                {"name":"LarpMoreBetter-0.7.0-hotfix2-dropin.zip","browser_download_url":"u4","size":4},
+                {"name":"LarpMoreBetter-0.7.0-hotfix2.zip","browser_download_url":"u5","size":5}]}
         ]"#;
         let releases: Vec<GhRelease> = serde_json::from_str(json).unwrap();
         let nvidia = to_release(releases[0].clone(), "nvidia").unwrap();
+        assert_eq!(nvidia.version, "0.8.1");
         assert_eq!(nvidia.channel, "nvidia");
         assert!(nvidia.update.is_some());
         let amd = to_release(releases[1].clone(), "amd").unwrap();
-        assert_eq!(amd.version, "1.1.6");
+        assert_eq!(amd.version, "0.7.0");
         assert_eq!(amd.channel, "amd");
+        assert_eq!(amd.full.name, "LarpMoreBetter-0.7.0-hotfix2.zip");
+    }
+
+    #[test]
+    fn matches_the_new_package_names() {
+        assert!(is_full_asset("LarpMoreBetter-0.8.1.zip"));
+        assert!(is_full_asset("larp-more-better-v0.6.3-universal.zip"));
+        assert!(!is_full_asset("LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip"));
+        assert!(!is_full_asset("larp-more-better-v0.6.0-source-58cf4da.zip"));
+        assert!(!is_full_asset("LarpMoreBetter-0.8.1.SHA256SUMS.txt"));
+        assert!(is_dropin_asset("LarpMoreBetter-0.8.1-dropin-from-0.8.0.zip"));
+        assert!(!is_dropin_asset("LarpMoreBetter-0.8.1.zip"));
     }
 }

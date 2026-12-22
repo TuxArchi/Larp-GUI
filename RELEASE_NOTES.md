@@ -1,8 +1,22 @@
-# Larp Launcher v0.2.6
+# Larp Launcher v0.3.0
 
-Octava versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+Novena versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
+
+## Novedades de v0.3.0
+
+- **Cambio de fuente oficial**: el lanzador descarga ahora de [larp-more-better](https://github.com/larp-more-better/larp-more-better). El repositorio anterior (`gamingwithhomie/larp`) y el fork `larp-amd` (`iceboerg00/larp-amd`) fueron retirados por DMCA.
+  - Paquete único `LarpMoreBetter-<versión>.zip` para todas las GPU (ya no hay canales NVIDIA/AMD).
+  - El `BUILD.txt` pasa a `bin/`.
+  - En Linux el título se lanza con Proton directamente (`bin/larp.exe` vía `umu-run`), porque el paquete actual no trae `linux/run.sh`.
+  - Las actualizaciones usan siempre el paquete completo: los `dropin` del repositorio van atados a una versión concreta y no se aplican a ciegas.
+- **Perfil `larp-amd` eliminado**: su repositorio fue retirado por DMCA y el lanzador ya no lo descarga. Se quitaron el selector de perfil, sus opciones propias (`heap_first_lane`, `wave_lanes`, `fsr_fg_version`, `darner_mouse`, `gpu_debug`) y la carpeta aparte `Larp-AMD`.
+  - **Migración**: si tenías una instalación del fork, bórrala e instala de nuevo desde `larp-more-better`; el lanzador no reutiliza esas carpetas antiguas.
+  - Las instalaciones antiguas (1.1.x) se conservan: al actualizar, el lanzador ofrece migrar al paquete nuevo aunque la versión parezca «más nueva».
+- **Menú de mods (Z-ROX)**: se restaura `zrox-pad.exe`, que faltaba en la copia de Windows y rompía la compilación del `.exe`.
 
 ## Novedades de v0.2.6
+
+Octava versión pública de **Larp Launcher**, la interfaz gráfica para instalar, actualizar y configurar paquetes de `larp` en Linux y Windows.
 
 - **Menú de mods (Z-ROX)**: nuevo ajuste opcional para jugar con el menú de mods Z-ROX, integrado en el lanzador en Linux y Windows.
   - **Instalación desde Ajustes**: en *Ajustes → Menú de mods (Z-ROX)* puedes instalar (o reinstalar y quitar) el menú; se copia dentro de la carpeta de larp, en `modmenu/`.
@@ -31,8 +45,8 @@ Octava versión pública de **Larp Launcher**, la interfaz gráfica para instala
 - Este proyecto **solo es una GUI**.
 - **No incluye** el port `larp`, el título, archivos del título, código del título ni assets propietarios.
 - La app descarga paquetes de los repositorios soportados; tú aportas tu propia copia del título.
-- No está afiliada ni respaldada por los autores de `larp`, por los autores de `larp-amd` ni por los titulares del título.
-- **Soporte actual:** repositorio oficial de `larp` y perfil opcional `larp-amd`.
+- No está afiliada ni respaldada por los autores de `larp` ni por los titulares del título.
+- **Soporte actual:** repositorio oficial [larp-more-better](https://github.com/larp-more-better/larp-more-better).
 
 ## Descargas
 
@@ -41,7 +55,7 @@ Octava versión pública de **Larp Launcher**, la interfaz gráfica para instala
 | Linux x86_64 / Proton | `Larp-Launcher-x86_64.AppImage` |
 | Windows 10/11 x64 | `Larp-Launcher-Windows-x86_64.zip` |
 
-### SHA-256 de esta revisión
+### SHA-256 de v0.2.6
 
 | Archivo | SHA-256 |
 | --- | --- |
@@ -112,8 +126,6 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 
 ## Limitaciones conocidas
 
-- `larp-amd` es un fork de la comunidad, no el proyecto oficial. Revísalo antes de usarlo.
-- El fork publica paquetes completos para Windows; en Linux el lanzador les añade el runner oficial. No hay un paquete Linux nativo del fork.
 - El `.exe` de Windows no está firmado; SmartScreen puede pedir confirmación.
 - La detección de GPU en Windows usa PowerShell. Si falla, el canal se puede elegir a mano.
 - En GPUs AMD antiguas de 8 GB, FSR4 puede dejar la escena en negro; usa **Upscaler → Ninguno**.
@@ -122,7 +134,7 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 ## Verificación
 
 - Linux: tests del núcleo, compilación release y AppImage generado.
-- Windows: ejecutable x64 con subsistema GUI, tests del núcleo bajo Wine y flujo de instalación/actualización probado con paquetes del perfil oficial y del perfil `larp-amd`.
+- Windows: ejecutable x64 con subsistema GUI, tests del núcleo y flujo de instalación/actualización probado con el paquete oficial de `larp-more-better`.
 
 ## Checksums
 
@@ -135,7 +147,6 @@ Windows ZIP:      e03e579d21570883a8431ee5a8684092f6c2b0cc7d18bc0e649398554bac9c
 
 GPL-3.0-or-later.
 
-- `larp`: https://github.com/gamingwithhomie/larp
-- `larp-amd`: https://github.com/iceboerg00/larp-amd
+- `larp`: https://github.com/larp-more-better/larp-more-better
 - Interfaz basada en Victory-xmem-tux (TuxArchi).
 - Tipografía Geist (SIL OFL) e iconos Remix Icon (Apache-2.0).

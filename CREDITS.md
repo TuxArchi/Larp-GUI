@@ -10,8 +10,9 @@ título.
 
 ## Código y diseño
 
-- **[larp](https://github.com/gamingwithhomie/larp)**, GPL-3.0-or-later. El
-  lanzador descarga sus paquetes oficiales y ejecuta sus scripts. No incluye
+- **[larp-more-better](https://github.com/larp-more-better/larp-more-better)**, GPL-3.0-or-later. El
+  lanzador descarga sus paquetes oficiales (fuente actual; el repositorio
+  anterior `gamingwithhomie/larp` fue retirado por DMCA). No incluye
   código del port ni archivos del título.
 - **[Victory-xmem-tux](https://github.com/TuxArchi/Victory-xmem-tux)**
   (TuxArchi), GPL-3.0-or-later. El lenguaje visual, `theme.rs`, `widgets.rs`,

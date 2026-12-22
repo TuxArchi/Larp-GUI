@@ -3,7 +3,6 @@
 use eframe::egui::{self, RichText};
 
 use larp_launcher_win_core::i18n;
-use larp_launcher_win_core::release::Channel;
 
 use crate::{theme, widgets};
 
@@ -42,21 +41,12 @@ impl App {
             widgets::notice(
                 ui,
                 widgets::Kind::Warn,
-                i18n::tr("No pude detectar la GPU; elige el canal NVIDIA o AMD en Ajustes."),
+                i18n::tr("No pude detectar la GPU; el perfil alto/bajo se elige a mano en Ajustes."),
             );
         }
-        if !self.is_fork() {
-            for note in larp_launcher_win_core::install::gpu_caveats(&self.gpu, self.channel()) {
-                ui.add_space(6.0);
-                widgets::notice(ui, widgets::Kind::Warn, &note);
-            }
-        } else {
+        for note in larp_launcher_win_core::install::gpu_caveats(&self.gpu) {
             ui.add_space(6.0);
-            widgets::notice(
-                ui,
-                widgets::Kind::Info,
-                "Perfil larp-amd: paquete completo del fork de la comunidad, con correcciones para AMD Radeon. No se mezcla con la instalación oficial.",
-            );
+            widgets::notice(ui, widgets::Kind::Warn, &note);
         }
         if self.channel_mismatch() {
             ui.add_space(6.0);
@@ -482,21 +472,11 @@ impl App {
                 i18n::tr("Instalar larp").into(),
                 format!(
                     "{} ({size}).\n{} · {}",
-                    if self.is_fork() {
-                        i18n::tr(
-                            "Descarga el paquete completo de larp-amd, lo coloca en su carpeta y prepara la configuración.",
-                        )
-                    } else {
-                        i18n::tr(
-                            "Descarga el paquete Windows, lo coloca en su carpeta y prepara la configuración.",
-                        )
-                    },
-                    i18n::tr("Perfil"),
-                    if self.is_fork() {
-                        "larp-amd".to_string()
-                    } else {
-                        self.channel().label().to_string()
-                    }
+                    i18n::tr(
+                        "Descarga el paquete Windows, lo coloca en su carpeta y prepara la configuración.",
+                    ),
+                    i18n::tr("Fuente"),
+                    "larp-more-better".to_string()
                 ),
             );
         }
@@ -569,29 +549,12 @@ impl App {
                     .map(|v| format!("v{v}"))
                     .unwrap_or_else(|| i18n::tr("sin instalar").into()),
                 i18n::tr("Versión"),
-                if self.is_fork() {
-                    "larp-amd".to_string()
-                } else {
-                    self.installed_channel
-                        .map(|c| if c == "amd" { "AMD" } else { "NVIDIA" })
-                        .unwrap_or("")
-                        .to_string()
-                },
+                String::new(),
             ),
             (
-                if self.is_fork() {
-                    "larp-amd".to_string()
-                } else {
-                    self.channel().label().to_string()
-                },
-                i18n::tr("Canal"),
-                if self.is_fork() {
-                    i18n::tr("fork AMD").into()
-                } else if self.channel() == Channel::Amd {
-                    i18n::tr("AMD test").into()
-                } else {
-                    String::new()
-                },
+                "larp-more-better".to_string(),
+                i18n::tr("Fuente"),
+                String::new(),
             ),
         ];
         widgets::stats_row(ui, &items);

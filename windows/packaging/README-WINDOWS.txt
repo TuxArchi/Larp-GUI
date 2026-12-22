@@ -2,7 +2,7 @@ LARP LAUNCHER PARA WINDOWS
 ==========================
 
 Interfaz gráfica para instalar, actualizar y configurar paquetes de larp en
-Windows. Incluye un perfil opcional para el fork AMD larp-amd.
+Windows.
 
 IMPORTANTE
 ----------
@@ -10,8 +10,10 @@ Este lanzador SOLO es una GUI. No incluye el port, el título, archivos del
 título ni assets propietarios. Descarga paquetes de los repositorios
 soportados y tú aportas tu propia copia del título.
 
-Soporte actual: repositorio oficial de larp y perfil opcional larp-amd.
-Cada perfil usa su propia carpeta y no se mezcla con el otro.
+Soporte actual: repositorio oficial larp-more-better (el anterior,
+gamingwithhomie/larp, fue retirado por DMCA). El perfil larp-amd se
+eliminó en v0.3.0: si tenías una instalación del fork, bórrala e
+instala de nuevo.
 
 REQUISITOS
 ----------
@@ -26,17 +28,14 @@ CÓMO SE USA
    Si SmartScreen avisa por no estar firmado, elige "Más información" ->
    "Ejecutar de todas formas".
 2. Elige el ejecutable del título.
-3. En Ajustes elige el perfil:
-   - Oficial (larp): canal Automático, NVIDIA estable o AMD test.
-   - AMD (larp-amd): paquetes del fork de la comunidad.
-   También puedes elegir una versión concreta en "Versión a instalar".
-4. Pulsa Instalar. Se descarga el paquete del perfil y canal elegidos.
+3. También puedes elegir una versión concreta en "Versión a instalar".
+4. Pulsa Instalar. Se descarga el paquete completo de larp-more-better.
 5. Pulsa Jugar. La primera partida compila shaders y puede tardar.
 
 QUÉ HACE
 --------
 - Instalar y reparar, conservando los datos de usuario.
-- Actualizar con el paquete del canal o del fork.
+- Actualizar con el paquete completo.
 - Elegir última versión o una versión concreta.
 - Configurar perfil, stream_budget, FPS, upscaler, generación de fotogramas,
   Reflex, HDR, controles, prompts, mando, DirectStorage, idioma, etc.
@@ -48,8 +47,7 @@ QUÉ HACE
 
 RUTAS
 -----
-- Instalación: la carpeta que elijas (por defecto %USERPROFILE%\Larp;
-  larp-amd usa %USERPROFILE%\Larp-AMD).
+- Instalación: la carpeta que elijas (por defecto %USERPROFILE%\Larp).
 - Caché: <instalación>\cache
 - Datos y partidas: <instalación>\data
 - Log del título: <instalación>\logs\play.log
@@ -69,5 +67,4 @@ CONSEJOS
 LICENCIA Y CRÉDITOS
 -------------------
 GPL-3.0-or-later. Interfaz basada en Victory-xmem-tux (TuxArchi).
-larp: https://github.com/gamingwithhomie/larp
-larp-amd (fork de la comunidad): https://github.com/iceboerg00/larp-amd
+larp-more-better (fuente oficial actual): https://github.com/larp-more-better/larp-more-better

@@ -96,6 +96,11 @@ impl EnvFile {
             .any(|line| split(line).is_some_and(|(k, _)| k == key))
     }
 
+    /// Todas las claves `VALOR` del fichero (los comentarios se ignoran).
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
+        self.lines.iter().filter_map(|line| split(line))
+    }
+
     pub fn render(&self) -> String {
         let mut out = String::new();
         if self.lines.iter().all(|line| line.trim().is_empty()) {

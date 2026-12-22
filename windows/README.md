@@ -1,32 +1,35 @@
 # Larp Launcher para Windows
 
 La misma interfaz que el lanzador de Linux, adaptada a los paquetes oficiales
-de `larp` para Windows.
+de [larp-more-better](https://github.com/larp-more-better/larp-more-better)
+para Windows.
 
 > **Solo GUI.** Este repositorio no incluye el port `larp`, el título, archivos
 > del título ni assets. La app descarga los paquetes oficiales del repositorio
-> de `larp`. No está afiliada ni respaldada por sus autores ni por los
+> `larp-more-better`. No está afiliada ni respaldada por sus autores ni por los
 > titulares del título.
 >
-> **Soporte actual:** únicamente el repositorio oficial de `larp`.
-> **Roadmap (sin fecha):** quizá se añadan perfiles para algunos forks. No está
-> implementado.
+> **Soporte actual:** únicamente el repositorio oficial
+> [larp-more-better](https://github.com/larp-more-better/larp-more-better). El
+> repositorio anterior (`gamingwithhomie/larp`) fue retirado por DMCA. El
+> perfil `larp-amd` se eliminó en v0.3.0: si tenías una instalación del fork,
+> bórrala e instala de nuevo.
 
-## Canales
+## Paquete
 
-- **NVIDIA estable**: `windows-nvidia-FULL.zip` / `-UPDATE.zip`.
-- **AMD Radeon (test)**: `windows-amd-FULL.zip` / `-UPDATE.zip`, desde los
-  releases de prueba del canal AMD.
+- **Paquete único**: `LarpMoreBetter-<versión>.zip` para todas las GPU, más
+  drop-in `*-dropin-*.zip` atados a una versión concreta (el lanzador usa
+  siempre el completo). Los antiguos canales `windows-nvidia`/`windows-amd`
+  dejaron de existir con el cambio de repositorio.
 
 ## Qué hace
 
-- **Instalar / reparar**: descarga el paquete completo del canal elegido,
+- **Instalar / reparar**: descarga el paquete completo elegido,
   extrae en una carpeta temporal y copia sobre la instalación. Limpia el
   directorio del programa para no mezclar DLL/shaders de versiones distintas y
   conserva los datos de usuario.
-- **Actualizar**: descarga el paquete de actualización del canal; si no existe,
-  usa el completo.
-- **Elegir versión**: última o cualquier release del canal que tenga paquete
+- **Actualizar**: descarga el paquete completo más reciente.
+- **Elegir versión**: última o cualquier release que tenga paquete
   Windows.
 - **Configurar**: perfil alto/bajo, `stream_budget`, FPS, upscaler/calidad,
   generación de fotogramas, Reflex, HDR, exposición, resolución, primera
@@ -54,8 +57,7 @@ de `larp` para Windows.
 1. Descomprime `Larp-Launcher-Windows-x86_64.zip`.
 2. Ejecuta `LarpLauncher.exe`.
 3. Elige el **ejecutable del título**.
-4. Elige canal (Automático, NVIDIA estable o AMD test) y versión.
-5. **Instalar** y después **Jugar**.
+4. Elige versión y **Instalar**; después **Jugar**.
 
 ## Rutas
 
@@ -77,8 +79,6 @@ de `larp` para Windows.
   `stream_budget` 2500.
 - NVIDIA: si aparece `0x887A0005`, aplica el perfil de shaders en
   Mantenimiento.
-- AMD: el canal AMD es un release **test**; usa el binario AMD, no el estable
-  de NVIDIA.
 - Si el equipo usa la GPU integrada, abre **Configuración de gráficos** y pon
   el ejecutable de `larp` en Alto rendimiento.
 

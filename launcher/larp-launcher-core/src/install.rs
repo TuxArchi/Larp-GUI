@@ -111,8 +111,9 @@ pub fn download_asset(asset: &Asset, sink: &dyn Sink) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// Extrae el ZIP a una carpeta temporal y devuelve la raíz que contiene `bin/`.
-pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<PathBuf> {
+/// Extrae el ZIP a una carpeta temporal y devuelve la raíz que contiene `bin/`
+/// y el directorio temporal a borrar.
+pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<(PathBuf, PathBuf)> {
     let staging = unique_temp();
     if staging.exists() {
         let _ = std::fs::remove_dir_all(&staging);
@@ -174,18 +175,40 @@ pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<PathBuf> {
         }
     }
 
-    // El ZIP oficial trae una carpeta `Larp/` arriba.
-    let nested = staging.join("Larp");
-    let root = if nested.join("bin/larp.exe").is_file() {
-        nested
-    } else {
-        staging.clone()
-    };
-    if !root.join("bin/larp.exe").is_file() {
+    // El ZIP trae una carpeta arriba: `Larp/` en los paquetes antiguos o
+    // `LarpMoreBetter-0.8.1/` en los del repositorio oficial actual.
+    let Some((root, staging)) = package_root(&staging) else {
         let _ = std::fs::remove_dir_all(&staging);
         bail!("el paquete no contiene bin/larp.exe");
+    };
+    Ok((root, staging))
+}
+
+/// Raíz que contiene `bin/larp.exe`: el propio directorio de extracción o la
+/// primera carpeta de primer nivel que la traiga. Devuelve `(raíz, temporero
+/// a borrar)`.
+fn package_root(staging: &Path) -> Option<(PathBuf, PathBuf)> {
+    if staging.join("bin/larp.exe").is_file() {
+        return Some((staging.to_path_buf(), staging.to_path_buf()));
     }
-    Ok(root)
+    let Ok(entries) = std::fs::read_dir(staging) else {
+        return None;
+    };
+    let mut fallback = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() || !path.join("bin/larp.exe").is_file() {
+            continue;
+        }
+        if path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("Larp"))
+        {
+            return Some((path, staging.to_path_buf()));
+        }
+        fallback.get_or_insert(path);
+    }
+    fallback.map(|path| (path, staging.to_path_buf()))
 }
 
 /// Copia recursiva que sobrescribe y conserva permisos.
@@ -216,60 +239,26 @@ pub fn merge_tree(src: &Path, dst: &Path) -> Result<u64> {
 
 /// Instala un ZIP (FULL o UPDATE) sobre `install_dir`.
 pub fn install_package(zip: &Path, install_dir: &Path, sink: &dyn Sink) -> Result<u64> {
-    let root = extract_package(zip, sink)?;
+    let (root, staging) = extract_package(zip, sink)?;
     std::fs::create_dir_all(install_dir)?;
     sink.stage("instalar");
     sink.log(&format!("copiando en {}", install_dir.display()));
     let copied = merge_tree(&root, install_dir)?;
     crate::runner::make_scripts_executable(install_dir)?;
-    // La raíz temporal es el padre de `Larp/` (o el staging mismo).
-    let staging = if root.file_name().is_some_and(|n| n == "Larp") {
-        root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
-    } else {
-        root.clone()
-    };
+    // Migración desde paquetes antiguos: el repositorio oficial actual
+    // (larp-more-better) no trae el runner `linux/` ni el BUILD.txt de la
+    // raíz. Si quedan de una instalación vieja, despistan al lanzador (versión
+    // y arranque): el lanzador nativo `larp-launcher.exe` los delata.
+    if install_dir.join("larp-launcher.exe").is_file() {
+        let _ = std::fs::remove_file(install_dir.join("BUILD.txt"));
+        let linux = install_dir.join("linux");
+        if linux.is_dir() {
+            let _ = std::fs::remove_dir_all(&linux);
+        }
+    }
     let _ = std::fs::remove_dir_all(&staging);
     sink.log(&format!("{copied} archivos copiados"));
     Ok(copied)
-}
-
-/// Copia `linux/` y el README del paquete oficial sobre una instalación del fork.
-pub fn overlay_linux_runner(zip: &Path, install_dir: &Path, sink: &dyn Sink) -> Result<u64> {
-    let root = extract_package(zip, sink)?;
-    let linux = root.join("linux");
-    if !linux.join("run.sh").is_file() {
-        let staging = if root.file_name().is_some_and(|n| n == "Larp") {
-            root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
-        } else {
-            root.clone()
-        };
-        let _ = std::fs::remove_dir_all(&staging);
-        bail!("el paquete oficial no contiene linux/run.sh");
-    }
-    sink.log("copiando el runner Linux/Proton oficial");
-    let mut copied = merge_tree(&linux, &install_dir.join("linux"))?;
-    let readme = root.join("README-LINUX.txt");
-    if readme.is_file() {
-        std::fs::copy(&readme, install_dir.join("README-LINUX.txt"))?;
-        copied += 1;
-    }
-    crate::runner::make_scripts_executable(install_dir)?;
-    let staging = if root.file_name().is_some_and(|n| n == "Larp") {
-        root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
-    } else {
-        root.clone()
-    };
-    let _ = std::fs::remove_dir_all(&staging);
-    Ok(copied)
-}
-
-pub fn write_launcher_state(
-    install_dir: &Path,
-    profile: &str,
-    version: &str,
-) -> std::io::Result<()> {
-    let text = format!("profile={profile}\nversion={version}\n");
-    std::fs::write(install_dir.join(".larp-launcher-state"), text)
 }
 
 /// Estado leído con `setup.sh --check` (sin modificar nada).

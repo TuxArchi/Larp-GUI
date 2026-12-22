@@ -106,8 +106,9 @@ pub fn download_asset(asset: &Asset, sink: &dyn Sink) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// Extrae el ZIP a una carpeta temporal y devuelve la raíz con `bin\larp.exe`.
-pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<PathBuf> {
+/// Extrae el ZIP a una carpeta temporal y devuelve la raíz con `bin\larp.exe`
+/// y el directorio temporal a borrar.
+pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<(PathBuf, PathBuf)> {
     let staging = unique_temp();
     if staging.exists() {
         let _ = std::fs::remove_dir_all(&staging);
@@ -148,17 +149,39 @@ pub fn extract_package(zip: &Path, sink: &dyn Sink) -> Result<PathBuf> {
         }
     }
 
-    let nested = staging.join("Larp");
-    let root = if nested.join("bin/larp.exe").is_file() {
-        nested
-    } else {
-        staging.clone()
-    };
-    if !root.join("bin/larp.exe").is_file() {
+    // El ZIP trae una carpeta arriba: `Larp/` en los paquetes antiguos o
+    // `LarpMoreBetter-0.8.1/` en los del repositorio oficial actual.
+    let Some((root, staging)) = package_root(&staging) else {
         let _ = std::fs::remove_dir_all(&staging);
         bail!("el paquete no contiene bin\\larp.exe");
+    };
+    Ok((root, staging))
+}
+
+/// Raíz que contiene `bin\larp.exe`: el propio directorio de extracción o la
+/// primera carpeta de primer nivel que la traiga.
+fn package_root(staging: &Path) -> Option<(PathBuf, PathBuf)> {
+    if staging.join("bin/larp.exe").is_file() {
+        return Some((staging.to_path_buf(), staging.to_path_buf()));
     }
-    Ok(root)
+    let Ok(entries) = std::fs::read_dir(staging) else {
+        return None;
+    };
+    let mut fallback = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() || !path.join("bin/larp.exe").is_file() {
+            continue;
+        }
+        if path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("Larp"))
+        {
+            return Some((path, staging.to_path_buf()));
+        }
+        fallback.get_or_insert(path);
+    }
+    fallback.map(|path| (path, staging.to_path_buf()))
 }
 
 pub fn merge_tree(src: &Path, dst: &Path) -> Result<u64> {
@@ -188,7 +211,7 @@ pub fn install_package(
     clean_bin: bool,
     sink: &dyn Sink,
 ) -> Result<u64> {
-    let root = extract_package(zip, sink)?;
+    let (root, staging) = extract_package(zip, sink)?;
     std::fs::create_dir_all(install_dir)?;
     sink.stage("instalar");
     if clean_bin {
@@ -221,11 +244,13 @@ pub fn install_package(
         std::fs::write(install_dir.join(&name), bytes)?;
         sink.log(&format!("conservado {name}"));
     }
-    let staging = if root.file_name().is_some_and(|n| n == "Larp") {
-        root.parent().map(Path::to_path_buf).unwrap_or(root.clone())
-    } else {
-        root.clone()
-    };
+    // Migración desde paquetes antiguos: el repositorio oficial actual
+    // (larp-more-better) no trae el BUILD.txt de la raíz. Si queda de una
+    // instalación vieja, despista al lanzador (versión y canal); el lanzador
+    // nativo `larp-launcher.exe` delata el paquete nuevo.
+    if install_dir.join("larp-launcher.exe").is_file() {
+        let _ = std::fs::remove_file(install_dir.join("BUILD.txt"));
+    }
     let _ = std::fs::remove_dir_all(&staging);
     sink.log(&format!("{copied} archivos copiados"));
     Ok(copied)
@@ -239,28 +264,21 @@ pub fn is_full_zip(zip: &Path) -> bool {
     let Ok(mut archive) = zip::ZipArchive::new(file) else {
         return false;
     };
-    let mut found = false;
-    for name in [
-        "Larp/bin/msvcp140.dll",
-        "Larp/bin/D3D12/D3D12Core.dll",
-        "bin/msvcp140.dll",
-        "bin/D3D12/D3D12Core.dll",
-    ] {
-        if archive.by_name(name).is_ok() {
-            found = true;
-            break;
+    // El ZIP puede anidar todo bajo una carpeta
+    // (`LarpMoreBetter-0.8.1/bin/...`), así que se compara por sufijo.
+    for index in 0..archive.len() {
+        let Ok(entry) = archive.by_index(index) else {
+            continue;
+        };
+        let Some(name) = entry.enclosed_name() else {
+            continue;
+        };
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        if name.ends_with("bin/msvcp140.dll") || name.ends_with("bin/d3d12/d3d12core.dll") {
+            return true;
         }
     }
-    found
-}
-
-pub fn write_launcher_state(
-    install_dir: &Path,
-    profile: &str,
-    version: &str,
-) -> std::io::Result<()> {
-    let text = format!("profile={profile}\nversion={version}\n");
-    std::fs::write(install_dir.join(".larp-launcher-state"), text)
+    false
 }
 
 pub fn write_game_dir(install_dir: &Path, game_dir: &Path) -> std::io::Result<()> {
@@ -361,14 +379,8 @@ pub fn ensure_controls(install_dir: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-pub fn gpu_caveats(gpu: &crate::detect::Gpu, channel: crate::release::Channel) -> Vec<String> {
+pub fn gpu_caveats(gpu: &crate::detect::Gpu) -> Vec<String> {
     let mut out = Vec::new();
-    if channel == crate::release::Channel::Amd {
-        out.push(
-            "Canal AMD Radeon (test): usa el binario AMD, no el de NVIDIA. Puede ser una versión pre-release."
-                .into(),
-        );
-    }
     match gpu.vendor {
         crate::detect::GpuVendor::Nvidia => {
             if let Some(vram) = gpu.vram_mb {
@@ -386,9 +398,6 @@ pub fn gpu_caveats(gpu: &crate::detect::Gpu, channel: crate::release::Channel) -
             }
         }
         crate::detect::GpuVendor::Amd => {
-            if channel != crate::release::Channel::Amd {
-                out.push("En AMD usa el canal AMD Radeon (test), no el estable de NVIDIA.".into());
-            }
             out.push(
                 "En RDNA2/8 GB, si el gameplay sale negro con FSR, elige Upscaler Ninguno.".into(),
             );
@@ -404,11 +413,6 @@ pub fn gpu_caveats(gpu: &crate::detect::Gpu, channel: crate::release::Channel) -
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct NullSink;
-    impl Sink for NullSink {
-        fn log(&self, _line: &str) {}
-    }
 
     #[test]
     fn merge_keeps_user_files() {
