@@ -55,6 +55,13 @@ Octava versión pública de **Larp Launcher**, la interfaz gráfica para instala
 | Linux x86_64 / Proton | `Larp-Launcher-x86_64.AppImage` |
 | Windows 10/11 x64 | `Larp-Launcher-Windows-x86_64.zip` |
 
+### SHA-256 de v0.3.0
+
+| Archivo | SHA-256 |
+| --- | --- |
+| `Larp-Launcher-x86_64.AppImage` | `01bde065ba619fe7b12011f6c57c60d8df7004cd42106788a9cabe314235297c` |
+| `Larp-Launcher-Windows-x86_64.zip` | `79e7f73779f8d03ce22d94dfc48c2ef3988d14d667bdf023307ba0b5d207f8e0` |
+
 ### SHA-256 de v0.2.6
 
 | Archivo | SHA-256 |
@@ -135,13 +142,6 @@ Necesitas PowerShell, drivers NVIDIA o AMD y tu copia del título.
 
 - Linux: tests del núcleo, compilación release y AppImage generado.
 - Windows: ejecutable x64 con subsistema GUI, tests del núcleo y flujo de instalación/actualización probado con el paquete oficial de `larp-more-better`.
-
-## Checksums
-
-```text
-Linux AppImage:   40fac114d192222e4d4173a949b1714650a5e447677f84a43b42f9e0836898a2
-Windows ZIP:      e03e579d21570883a8431ee5a8684092f6c2b0cc7d18bc0e649398554bac9c5f
-```
 
 ## Licencia y créditos
 
